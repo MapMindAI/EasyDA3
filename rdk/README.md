@@ -1,0 +1,78 @@
+# DA3 on the RDK X5 BPU
+
+Tools to run the `da3_vo` DA3 models on the BPU of a D-Robotics **RDK X5** (Bayes-e, 10 TOPS int8). They follow
+the official D-Robotics PTQ flow: OpenExplorer docker image + `hb_mapper makertbin`, `march: bayes-e`
+([toolchain docs](https://d-robotics.github.io/rdk_doc/en/Advanced_development/toolchain_development/intermediate/ptq_process),
+and the ViT samples in [rdk_model_zoo `rdk_x5`](https://github.com/D-Robotics/rdk_model_zoo/tree/rdk_x5/samples/vision)).
+
+Status: **work in progress.** Graph rewrites, calibration data and build config are done and verified up to
+`hb_mapper checker`. The first `makertbin` build, on-board latency and quantized accuracy are not measured yet.
+Start with `da3_small_5`.
+
+## Why the ONNX needs rewriting
+
+The EasyTensorRT DA3 exports do not compile as they are:
+
+| problem | fix (`onnx_rewrite.py`) | exact? |
+| --- | --- | --- |
+| opset 20; the X5 toolchain takes opset 10/11 | decompose `LayerNormalization` and `Gelu` (erf); hand-downgrade Reduce*/Split/Squeeze/Resize/LessOrEqual | yes |
+| attention runs in FP16 (`Cast` pairs) | FP32 graph: promote FP16 weights, drop float casts | yes (FP32 instead of FP16) |
+| 5D input `[1, N, 3, H, W]`; hb_mapper needs 4D NCHW with N = 1 | input `[1, 3N, H, W]` + Reshape | yes |
+| q/k/v taken from one tensor with `Gather` (CPU) | three separate projections (as the model zoo ViT samples do) | yes |
+| RoPE `Neg` runs on the CPU | `Mul(-1)` | yes |
+| reference-view selection after block 2: `ArgMin`, INT64 `Where`/`ScatterND`/`ScatterElements` (rejected) | **fix the reference view** to a constant frame; the reordering folds away | no, see below |
+| leftover identity frame permutation (`Flatten` to 276,864 wide, CPU) and camera-token `ScatterND` | `Reshape` only; `Concat(token, x[:, :, 1:])` | yes |
+| `Softmax` defaults to the CPU | forced onto the BPU in int16 via `node_info` in the build config | quantization |
+
+With these, `hb_mapper checker` puts 1,095 ops of `da3_small_5` on the BPU and 28 on the CPU (12 softmaxes before
+`node_info`, the camera head's quaternion-to-matrix `ScatterND`s, a few reshapes).
+
+**Fixing the reference view.** DA3 picks the reference frame per window from the block-2 camera tokens; on real
+sequences it picks every index 0–4. Fixing it changes the raw outputs (poses and depth scale are expressed in the
+reference frame), but not VO accuracy. `da3_small_5`, FP32 onnxruntime, 4 COLMAP sequences, every 2nd frame,
+up to 150 frames, overlap 1 (mean over sequences of per-sequence medians):
+
+| reference view | adj. rot err deg | adj. t-dir err deg | ATE % | RPE rot deg |
+| --- | --- | --- | --- | --- |
+| auto (original) | 0.87 | 6.26 | 4.69 | 1.26 |
+| fixed 0 | 0.86 | 6.44 | 4.68 | 1.23 |
+| fixed 2 | 0.91 | 6.18 | 4.45 | 1.29 |
+
+The differences are within sequence-to-sequence noise. `--reference-view 0` is the default: in `SequentialDA3VO` frame 0
+of each window is the frame shared with the previous window.
+
+## Steps
+
+```bash
+pip install -r rdk/requirements.txt          # onnx>=1.15, onnxslim, onnxruntime (host only)
+docker pull openexplorer/ai_toolchain_ubuntu_20_x5_cpu:v1.2.8
+
+# 1. rewrite the ONNX (and compare it with the original on 5 real frames)
+python rdk/prepare_onnx.py --model da3_small_5 --reference-view 0 \
+  --image-dir /data/seq/images/front --output output_da3_rdk/da3_small_5_bpu.onnx
+
+# 2. calibration windows, from sequences that are not in your evaluation set
+python rdk/prepare_calibration.py --model da3_small_5 --output output_da3_rdk/calibration \
+  --image-dir /data/calib_a/images/front --image-dir /data/calib_b/images/front --windows-per-dir 10
+
+# 3. compile (writes config.yaml, runs hb_mapper makertbin in docker; calibration runs on the CPU, ~1 h)
+python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
+  --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
+```
+
+On the board (`hobot_dnn` is preinstalled on the RDK X5 image):
+
+```bash
+hrt_model_exec perf --model_file da3_small_5_bpu.bin --thread_num 1 --frame_count 20
+python3 benchmark/benchmark.py --models da3_small_5 --backend rdk_bpu --bpu-dir . \
+  --colmap-root data/seq_a --colmap-prefix front/ --step 2 --max-frames 150
+```
+
+`--backend rdk_bpu` (`HobotDNNDA3Backend` in `da3_vo/model/backends.py`) feeds the N frames as `[1, 3N, H, W]`
+float32 and returns the same outputs as the ONNX backends, so `run_vo.py`, `benchmark.py` and
+`benchmark_latency.py` work unchanged on the board.
+
+## Reference: X5 CPU only
+
+onnxruntime 1.22 on the board's CPU (8× Cortex-A55), original ONNX, 1 warm-up + 3 timed calls:
+`da3_small_2` 6.1 s per call, `da3_small_5` 16.9 s per call (4.2 s per VO frame).

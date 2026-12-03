@@ -67,7 +67,7 @@ class DA3Backend(ABC):
         if len(frames) != self.num_frames:
             raise ValueError(f"{self.spec.name} needs {self.num_frames} frames, got {len(frames)}")
 
-        x = np.stack(frames, axis=0)[None].astype(np.float32)
+        x = np.stack(frames, axis=0)[None].astype(np.float32, copy=False)
         expected = (1, self.num_frames, 3, self.spec.input_height, self.spec.input_width)
         if x.shape != expected:
             raise ValueError(f"Input shape {x.shape} does not match model input {expected}")
@@ -188,10 +188,46 @@ class TritonDA3Backend(DA3Backend):
                 logger.warning("Failed to unload %s: %s", self.model_name, exc)
 
 
+class HobotDNNDA3Backend(DA3Backend):
+    """Runs a DA3 model compiled for the D-Robotics RDK X5 BPU (`.bin` from `hb_mapper makertbin`).
+
+    Only works on the board (needs `hobot_dnn`). The compiled model takes the N frames stacked on the channel axis,
+    [1, 3N, H, W] float32 (see `rdk/`), and returns the same four outputs as the ONNX model.
+    """
+
+    def __init__(self, spec: DA3ModelSpec, bpu_dir: str | Path):
+        super().__init__(spec)
+        from hobot_dnn import pyeasy_dnn as dnn
+
+        path = spec.bpu_path(bpu_dir)
+        if not path.is_file():
+            raise FileNotFoundError(f"BPU model not found: {path}")
+        self.model = dnn.load(str(path))[0]
+        self.input_shape = tuple(self.model.inputs[0].properties.shape)
+        expected = (1, 3 * spec.num_frames, spec.input_height, spec.input_width)
+        if self.input_shape != expected:
+            raise ValueError(f"{path.name} has input {self.input_shape}, expected {expected} for {spec.name}")
+        self.output_names = [o.name for o in self.model.outputs]
+        missing = set(OUTPUT_NAMES) - set(self.output_names)
+        if missing:
+            raise ValueError(f"{path.name} lacks outputs {sorted(missing)} (has {self.output_names})")
+        logger.info("Loaded BPU model %s", path.name)
+
+    def _infer_raw(self, x: np.ndarray) -> Dict[str, np.ndarray]:
+        outputs = self.model.forward(np.ascontiguousarray(x.reshape(self.input_shape)))
+        result = {}
+        for name, out in zip(self.output_names, outputs):
+            shape = tuple(out.properties.validShape)
+            result[name] = np.asarray(out.buffer, dtype=np.float32).reshape(shape)
+        return result
+
+
 def create_backend(kind: str, spec: DA3ModelSpec, **kwargs) -> DA3Backend:
     kind = kind.lower()
     if kind in ("onnx", "onnxruntime", "ort"):
         return OnnxRuntimeDA3Backend(spec, **kwargs)
     if kind == "triton":
         return TritonDA3Backend(spec, **kwargs)
-    raise ValueError(f"Unknown backend '{kind}'. Expected 'onnxruntime' or 'triton'.")
+    if kind == "rdk_bpu":
+        return HobotDNNDA3Backend(spec, **kwargs)
+    raise ValueError(f"Unknown backend '{kind}'. Expected 'onnxruntime', 'triton' or 'rdk_bpu'.")

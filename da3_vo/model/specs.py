@@ -34,6 +34,10 @@ class DA3ModelSpec:
     def onnx_path(self, onnx_dir: str | Path = DEFAULT_ONNX_DIR) -> Path:
         return Path(onnx_dir) / self.onnx_filename
 
+    def bpu_path(self, bpu_dir: str | Path) -> Path:
+        """RDK X5 BPU model built by rdk/build_bpu_model.py."""
+        return Path(bpu_dir) / f"{self.name}_bpu.bin"
+
     @property
     def triton_model_name(self) -> str:
         return self.name
