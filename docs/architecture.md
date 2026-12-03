@@ -90,6 +90,34 @@ sequenceDiagram
 `pipeline.close(wait, drain)`: `drain=True` waits for queued jobs to finish (`queue.join()`), then the stop event
 is set and `wait=True` joins the worker. The demo drains on normal end and skips draining when you press `q`.
 
+## DA3 VO (`da3_vo/`)
+
+DA3 is the only estimator. The ONNX exports take a fixed number of frames N (2, 5 or 10), so the VO is built
+around windows of exactly N consecutive frames.
+
+```mermaid
+flowchart LR
+    A[image] --> B[center-crop + resize<br/>504x280 tensor]
+    B --> C{N frames since<br/>window start?}
+    C -- no --> A
+    C -- yes --> D[DA3Backend.infer<br/>N frames]
+    D --> E[align_window<br/>scale: depth ratio on shared frames<br/>rigid: newest shared frame pose]
+    E --> F[pose new frames<br/>keep latest depth for next overlap]
+    F --> A
+```
+
+- `DA3VOBase` owns frames, preprocessing, backend calls, pose/depth storage and input-tensor release. Subclasses
+  pick the window (`next_window_frame_ids`) and the alignment (`align_window`).
+- `SequentialDA3VO`: windows `[k*stride, k*stride + N)` with `stride = N - overlap`. The first window defines
+  the world (first frame = identity) and the scale. Each later window gets
+  `scale = median(depth_world / depth_window)` over confident pixels of the shared frames, and
+  `world_from_window = pose_c2w(anchor) @ inv(scaled local_c2w(anchor))`. Frames keep the pose from the first
+  window that posed them. `finish()` runs a final window ending at the newest frame.
+- Backends: `TritonDA3Backend` (one Triton model per variant, loaded/unloaded on demand) or
+  `OnnxRuntimeDA3Backend` (in-process).
+- `benchmark.py` runs every variant over COLMAP sequences and reports latency, in-window pose error (model
+  quality, scale-free) and chained-trajectory ATE/RPE.
+
 ## DA3 MVS (`da3_mvs/`)
 
 ```mermaid

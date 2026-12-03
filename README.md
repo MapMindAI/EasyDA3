@@ -1,6 +1,6 @@
 # Easy DA3
 
-Python clients for DepthAnything3 (served by Triton): a real-time DA3 SLAM pipeline and an offline COLMAP-posed MVS pipeline.
+Python clients for DepthAnything3 (served by Triton): a real-time DA3 SLAM pipeline, a DA3-only VO, and an offline COLMAP-posed MVS pipeline.
 
 * Docs: [docs/](docs/README.md) — [repo structure](docs/repo_structure.md), [architecture](docs/architecture.md), [data formats](docs/data_formats.md), [development](docs/development.md)
 * Agent guide: [AGENTS.md](AGENTS.md)
@@ -51,6 +51,20 @@ flowchart LR
 ![da3 slam](assets/da3_slam.gif)
 
 https://github.com/user-attachments/assets/f1f491ab-0dff-4e5b-be26-8ef0510b5a17
+
+# DA3 VO (DA3 only)
+
+Visual odometry with only the DA3 model: sequential images go through a fixed-N DA3 ONNX model
+(from the [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT) submodule) in sliding windows, chained by
+shared frames. No optical flow, no pose graph. Includes a benchmark of all DA3 variants.
+
+```
+git submodule update --init third_party/EasyTensorRT
+GRPC_PORT=8001 ./da3_vo/run_triton_server.sh
+python da3_vo/run_vo.py --model da3_base_5 --triton-url localhost:8001 --image-dir /path/to/images
+```
+
+* [See detailed read me](da3_vo/README.md), [benchmark results](docs/da3_vo_benchmark.md)
 
 # DA3 MVS
 

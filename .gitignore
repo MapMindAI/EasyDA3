@@ -4,3 +4,6 @@ output_da3_map
 .code*
 log.txt
 output_da3_map_seq_pair
+output_da3_vo
+output_da3_vo_benchmark
+da3_vo/triton_model_repository

@@ -2,3 +2,5 @@ opencv-python
 gtsam
 pytest
 tritonclient[all]
+numpy
+matplotlib

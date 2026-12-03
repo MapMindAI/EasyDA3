@@ -3,8 +3,14 @@
 ## Environment
 
 ```bash
-pip install -r requirement.txt   # opencv-python, gtsam, pytest, tritonclient[all]
-pip install numpy open3d         # used throughout but not listed in requirement.txt
+pip install -r requirement.txt   # opencv-python, gtsam, pytest, tritonclient[all], numpy, matplotlib
+pip install open3d               # used by SLAM/MVS but not listed in requirement.txt
+```
+
+Submodule (DA3 ONNX models for `da3_vo`, stored with git-lfs):
+
+```bash
+git submodule update --init third_party/EasyTensorRT
 ```
 
 The DA3 model is served by Triton from [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT):
@@ -15,6 +21,8 @@ The DA3 model is served by Triton from [EasyTensorRT](https://github.com/MapMind
 
 - `da3_slam` works with the image-only DA3 model (branch `ly_da3_pair` is referenced in `da3_slam/README.md`).
 - `da3_mvs` needs the pose-input model (EasyTensorRT PR #6).
+- `da3_vo` serves all variants from the submodule with `./da3_vo/run_triton_server.sh` (`GRPC_PORT` sets the
+  host port; use another port if 8001 is taken on your machine).
 
 ## Test data
 
@@ -29,6 +37,10 @@ Run scripts from the repo root, e.g. `python da3_slam/da3_streaming.py`. Imports
 imports, so the script's folder must be the one on `sys.path`, which `python path/to/script.py` does.
 
 ## Tests
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests   # from repo root, no GPU needed
+```
 
 ```bash
 cd da3_slam/backend
@@ -53,7 +65,7 @@ by running the demos by hand.
 
 ## Known gaps
 
-- `requirement.txt` does not list `numpy` or `open3d`.
+- `requirement.txt` does not list `open3d` (or `onnxruntime`, only needed for `da3_vo --backend onnxruntime`).
 - No packaging (`setup.py` / `[project]` table); modules are run as scripts.
 - Triton URL, dataset glob and pipeline parameters in `da3_slam/da3_streaming.py` are hard-coded.
 - `logging_utils.py` and parts of `da3_client.py` are duplicated between `da3_slam/` and `da3_mvs/`.
