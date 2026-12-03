@@ -1,0 +1,66 @@
+# Repository structure
+
+```
+EasyDA3/
+├── README.md                  Project overview and quick start
+├── AGENTS.md                  Guidance for coding agents (CLAUDE.md points here)
+├── LICENSE
+├── pyproject.toml             black config (line length 120)
+├── requirement.txt            pip dependencies (see development.md for what's missing)
+├── assets/                    Images/GIFs used by the READMEs
+├── docs/                      This documentation
+│
+├── da3_slam/                  Real-time DA3 visual odometry / mapping
+│   ├── README.md
+│   ├── da3_streaming.py       Entry point: pipeline factories + demo main()
+│   ├── da3_client.py          Triton gRPC client (images only) + point-cloud helpers
+│   ├── optical_frontend.py    Sparse LK optical-flow tracker and keyframe selector
+│   ├── visualizer.py          Open3D live trajectory / chunk-TSDF viewer (own thread)
+│   ├── open3d_tsdf.py         Offline TSDF fusion from a saved SLAM output folder
+│   ├── logging_utils.py       Coloured logging helpers
+│   ├── backend/
+│   │   ├── da3_pose_graph_optimizer.py       GTSAM pose graph: global poses + per-chunk scale
+│   │   └── da3_pose_graph_optimizer_test.py  pytest suite for the optimizer
+│   └── streaming/
+│       ├── __init__.py        Re-exports pipelines and records
+│       ├── pipeline.py        DA3StreamingMappingPipeline, DA3SequentialPairMappingPipeline
+│       ├── records.py         Dataclasses: KeyframeRecord, DA3ChunkRecord, jobs/results
+│       ├── storage.py         StreamingMapStorage: writes keyframes, chunks, manifest.json
+│       └── utils.py           Pose/depth math: projection, back-projection, PnP pose estimation
+│
+└── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
+    ├── README.md
+    ├── da3_client.py          Triton client with pose inputs + CLI over a full COLMAP model
+    ├── colmap_loader.py       COLMAP bin/txt I/O, covisibility graph, view chunking
+    ├── fuse_rgbd_tsdf.py      CLI: fuse saved depth/conf into a mesh with Open3D TSDF
+    └── logging_utils.py       Same as da3_slam/logging_utils.py
+```
+
+## Module responsibilities
+
+### `da3_slam/`
+
+| Module | Key symbols | Notes |
+| --- | --- | --- |
+| `da3_streaming.py` | `build_default_pipeline`, `build_sequential_pair_pipeline`, `main` | Hard-coded Triton URL and demo image glob. `main()` currently uses the pair pipeline. |
+| `optical_frontend.py` | `OpticalFlowKeyframeProcessor`, `OpticalFlowResult`, `create_optical_flow_processor`, `visualize_optical_flow_result` | Presets `tight` / `mediate` (aliases `medium`, `moderate`) / `loose`. Keyframe triggers: median pixel motion, radial scale change, or too few tracks. |
+| `da3_client.py` | `DepthAnything3`, `merge_rgbd_to_pointcloud_numpy`, `save_pointcloud_ply` | Finds the Triton model whose name contains `depthanything3`. |
+| `streaming/pipeline.py` | `DA3StreamingMappingPipeline`, `DA3SequentialPairMappingPipeline` | Owns all mapping state and the backend worker thread. |
+| `streaming/records.py` | `KeyframeRecord`, `DA3ChunkRecord`, `DA3BackendJob`, `DA3BackendResult`, `MappingProcessResult` | |
+| `streaming/storage.py` | `StreamingMapStorage` | On-disk layout, see [data_formats.md](data_formats.md). |
+| `streaming/utils.py` | `as_4x4`, `intrinsics_to_K`, `project_depth_to_frame`, `estimate_pose_c2w_cur`, ... | Pure numpy/cv2 helpers. |
+| `backend/da3_pose_graph_optimizer.py` | `DA3ChunkPoseGraphOptimizer`, `PoseChunk`, `ImagePosePrior`, `ChunkScalePrior`, `PoseGraphOptimizationResult` | Custom scaled-between factors with numerical Jacobians. |
+| `visualizer.py` | `Open3DTrajectoryVisualizer` | Keys: `F` follow, `M` mesh, `P` point cloud. Reads keyframe files from disk to build chunk TSDFs. |
+| `open3d_tsdf.py` | `build_open3d_tsdf_from_saved_keyframes` | Reads `manifest.json` + `keyframes/`. |
+
+### `da3_mvs/`
+
+| Module | Key symbols | Notes |
+| --- | --- | --- |
+| `da3_client.py` | `DepthAnything3` (with `intrinsics_in` / `extrinsics_in`), CLI `__main__` | Rescales DA3 output to COLMAP scale via `_estimate_scale_from_pose_sets`. |
+| `colmap_loader.py` | `load_sparse_model`, `build_covisibility_graph`, `chunk_images_from_graph`, `get_chunk_payload`, `extrinsics_to_first_camera_frame` | Also a CLI that prints chunks. Only `PINHOLE` / `SIMPLE_PINHOLE` intrinsics supported. |
+| `fuse_rgbd_tsdf.py` | `fuse_tsdf`, CLI | Uses COLMAP poses, not DA3 poses. |
+
+## Ignored / generated paths
+
+From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `log.txt`, `__pycache__`, `.code*`.
