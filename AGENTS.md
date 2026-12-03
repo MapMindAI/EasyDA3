@@ -9,26 +9,33 @@ It contains no model code and no training code. The DA3 model runs remotely in T
 [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT)); this repo prepares inputs, calls Triton over gRPC,
 and does geometry on the outputs.
 
-Two independent applications:
+Three independent applications, plus the `benchmark/` scripts for `da3_vo`:
 
 | Folder | What it does | Entry point |
 | --- | --- | --- |
 | `da3_slam/` | Real-time visual odometry / mapping: optical-flow frontend + asynchronous DA3 backend + GTSAM pose graph + Open3D viewer | `python da3_slam/da3_streaming.py` |
 | `da3_mvs/` | Offline multi-view depth: DA3 with known COLMAP poses, then TSDF fusion to a mesh | `python da3_mvs/da3_client.py ...`, `python da3_mvs/fuse_rgbd_tsdf.py ...` |
+| `da3_vo/` | DA3-only VO: sliding windows of N frames through a fixed-N ONNX model, chained by shared frames | `python da3_vo/scripts/run_vo.py ...` |
+| `benchmark/` | DA3 model benchmarks for `da3_vo`: VO accuracy, latency, per-part profile, charts | `python benchmark/benchmark.py ...` |
 
-The two folders do **not** import from each other. Read `docs/repo_structure.md` for a file-by-file map and
+The application folders do **not** import from each other (exception: `da3_vo/evaluation/datasets.py` reuses
+`da3_mvs/colmap_loader.py` through `sys.path`). Read `docs/repo_structure.md` for a file-by-file map and
 `docs/architecture.md` for how the pieces fit together.
 
 ## Setup
 
 ```bash
-pip install -r requirement.txt          # opencv-python, gtsam, pytest, tritonclient[all]
-pip install numpy open3d                # also needed; not listed in requirement.txt
+pip install -r requirement.txt          # opencv-python, gtsam, pytest, tritonclient[all], numpy, matplotlib
+pip install open3d                      # also needed (SLAM/MVS); not listed in requirement.txt
 ```
 
 A running Triton server with a model whose name contains `depthanything3` is required for anything that calls
 `DepthAnything3.run(...)`. Default URL: `0.0.0.0:8001` (gRPC). `da3_mvs` needs the DA3 variant that accepts
 pose inputs (`intrinsics_in`, `extrinsics_in`).
+
+`da3_vo` uses the ONNX files in the `third_party/EasyTensorRT` submodule (git-lfs). `git submodule update --init`
+then `./da3_vo/triton/run_triton_server.sh` serves every variant under its own name (`da3_small_2`, ..., `da3_base_10`);
+`GRPC_PORT=...` changes the host port.
 
 ## Running
 
@@ -41,7 +48,13 @@ pose inputs (`intrinsics_in`, `extrinsics_in`).
 
 ## Tests
 
-Only the pose-graph optimizer has tests. They need `gtsam` and import the module by bare name, so run them
+`da3_vo` has synthetic-backend tests (no GPU, no Triton):
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests
+```
+
+The pose-graph optimizer also has tests. They need `gtsam` and import the module by bare name, so run them
 from the `backend/` folder:
 
 ```bash
@@ -59,9 +72,13 @@ change it rather than claiming it is verified.
 - **Imports work two ways**. Modules use a `try: from .x import ...` / `except ImportError: from x import ...`
   pattern so a file runs both as a package member and as a script (`python da3_slam/da3_streaming.py`).
   Keep that pattern when adding imports; don't convert to one style only.
+  Exception: `da3_vo` is a package with subpackages. Inside it use relative imports; its scripts
+  (`da3_vo/scripts/`, `da3_vo/triton/triton_repo.py`) and the root `benchmark/` scripts import `da3_vo.*`
+  absolutely after a `sys.path` bootstrap, so both `python da3_vo/scripts/run_vo.py` and
+  `python -m da3_vo.scripts.run_vo` work (same for `python benchmark/benchmark.py` / `python -m benchmark.benchmark`).
 - **Logging**: use `get_logger(__name__)` from the local `logging_utils.py`; call `configure_logging()` only in
   `__main__` blocks. No `print`.
-- **Duplicated files**: `logging_utils.py` is identical in both folders, and each folder has its own
+- **Duplicated files**: `logging_utils.py` is identical in all three folders, and each folder has its own
   `da3_client.py` (`da3_mvs` version adds pose inputs and scale alignment; `da3_slam` version is image-only and
   returns `intrinsics_list` / `extrinsics_list` instead of `*_out_list`). Change both copies only when the
   change applies to both.
@@ -77,11 +94,17 @@ change it rather than claiming it is verified.
   lock, do heavy work outside it. Do not call Triton or GTSAM while holding the lock.
 - Data records live in `da3_slam/streaming/records.py` as dataclasses. Add fields there rather than passing
   loose dicts.
+- **DA3 ONNX models have a fixed frame count N** (`da3_vo/model/specs.py`). Every call must send exactly N frames;
+  `DA3Backend.infer` enforces this. Add new exports to `MODEL_SPECS`.
+- `da3_vo` preprocessing center-crops to the 504x280 aspect ratio (no stretch); map intrinsics back with
+  `CropResize.intrinsics_to_original`.
 
 ## Making changes
 
 - Keep changes scoped to one application folder unless asked otherwise.
-- New pipeline variants: subclass `DA3StreamingMappingPipeline` and override `_should_run_da3` /
+- New DA3-only VO variants: subclass `DA3VOBase` (`da3_vo/vo/base.py`; example: `da3_vo/vo/sequential.py`) and implement `next_window_frame_ids`
+  and `align_window`; test with the fake backend in `da3_vo/tests/test_vo.py`.
+- New SLAM pipeline variants: subclass `DA3StreamingMappingPipeline` and override `_should_run_da3` /
   `_schedule_da3_on_current_window` (see `DA3SequentialPairMappingPipeline`), then add a `build_*_pipeline()`
   factory in `da3_streaming.py`.
 - If you change on-disk output (`streaming/storage.py`), update `docs/data_formats.md`, and check
@@ -93,9 +116,11 @@ change it rather than claiming it is verified.
 ## Docs map
 
 - `README.md` – project overview and quick start
-- `da3_slam/README.md`, `da3_mvs/README.md` – per-application usage
+- `da3_slam/README.md`, `da3_mvs/README.md`, `da3_vo/README.md` – per-application usage
 - `docs/README.md` – index of the docs below
 - `docs/repo_structure.md` – directory and file map
 - `docs/architecture.md` – system design and data flow
 - `docs/data_formats.md` – coordinate conventions, Triton I/O, output files
 - `docs/development.md` – environment, tests, style, known gaps
+- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time).
+  Charts from `benchmark/plot_benchmark.py` go to the wiki's `images/`; don't commit them here.

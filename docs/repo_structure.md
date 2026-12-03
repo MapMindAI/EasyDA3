@@ -28,6 +28,38 @@ EasyDA3/
 │       ├── storage.py         StreamingMapStorage: writes keyframes, chunks, manifest.json
 │       └── utils.py           Pose/depth math: projection, back-projection, PnP pose estimation
 │
+├── third_party/
+│   └── EasyTensorRT/          git submodule (git-lfs): DA3 ONNX exports, Triton server image/scripts
+│
+├── da3_vo/                    DA3-only visual odometry
+│   ├── README.md
+│   ├── __init__.py            Public API (DA3VOBase, SequentialDA3VO, backends, model specs)
+│   ├── model/                 DA3 model access
+│   │   ├── specs.py           DA3ModelSpec registry: name, frames per call N, input size, ONNX path
+│   │   ├── backends.py        DA3Backend base; TritonDA3Backend, OnnxRuntimeDA3Backend; DA3Prediction
+│   │   └── preprocess.py      Center-crop + resize to 504x280; CropResize maps intrinsics back
+│   ├── vo/                    VO algorithms
+│   │   ├── base.py            DA3VOBase (abstract), VOFrame / WindowRecord / VOStepResult records
+│   │   └── sequential.py      SequentialDA3VO (sliding windows, depth-ratio scale)
+│   ├── evaluation/            Evaluation against reference poses
+│   │   ├── metrics.py         Umeyama Sim(3), ATE/RPE, in-window relative-pose metrics
+│   │   ├── datasets.py        Image-folder and COLMAP-sequence loaders (reference poses)
+│   │   └── trajectory_io.py   TUM trajectory writer, trajectory plots
+│   ├── scripts/               CLIs
+│   │   ├── run_vo.py          VO on one sequence with one model
+│   │   └── cli_common.py      Shared CLI arguments (also used by benchmark/)
+│   ├── triton/
+│   │   ├── triton_repo.py     Writes model_repository/ with one Triton model per DA3 variant
+│   │   └── run_triton_server.sh  Starts Triton (explicit model control) on it
+│   ├── logging_utils.py       Same as da3_slam/logging_utils.py
+│   └── tests/test_vo.py       Synthetic-backend tests
+│
+├── benchmark/                 DA3 model benchmarks for da3_vo (results: GitHub wiki)
+│   ├── benchmark.py           All models x sequences through SequentialDA3VO -> results.md / results.json
+│   ├── benchmark_latency.py   Inference time per model (e.g. CPU only), no VO
+│   ├── profile_components.py  Time per stage (per image / cross-view / heads) and component, ORT or TensorRT
+│   └── plot_benchmark.py      Charts for the wiki benchmark pages
+│
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md
     ├── da3_client.py          Triton client with pose inputs + CLI over a full COLMAP model
@@ -63,4 +95,5 @@ EasyDA3/
 
 ## Ignored / generated paths
 
-From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `log.txt`, `__pycache__`, `.code*`.
+From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `output_da3_vo/`,
+`output_da3_vo_benchmark/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.
