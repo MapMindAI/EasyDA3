@@ -93,7 +93,8 @@ python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUE
   --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
 ```
 
-Time per model part (DINOv2 self-attention, cross-frame attention, MLP, depth head, camera head):
+Time per stage (per image, cross-view, camera head, depth head) and per component (self-attention, cross-frame
+attention, MLP, ...):
 
 ```bash
 python benchmark/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
