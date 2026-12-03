@@ -54,11 +54,11 @@ EasyDA3/
 │   ├── logging_utils.py       Same as da3_slam/logging_utils.py
 │   └── tests/test_vo.py       Synthetic-backend tests
 │
-├── benchmark/                 DA3 model benchmarks for da3_vo (results: docs/da3_vo_benchmark.md)
+├── benchmark/                 DA3 model benchmarks for da3_vo (results: GitHub wiki)
 │   ├── benchmark.py           All models x sequences through SequentialDA3VO -> results.md / results.json
 │   ├── benchmark_latency.py   Inference time per model (e.g. CPU only), no VO
 │   ├── profile_components.py  Time per stage (per image / cross-view / heads) and component, ORT or TensorRT
-│   └── plot_benchmark.py      Charts for docs/da3_vo_benchmark.md
+│   └── plot_benchmark.py      Charts for the wiki benchmark pages
 │
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md

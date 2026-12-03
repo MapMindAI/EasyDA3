@@ -122,4 +122,5 @@ change it rather than claiming it is verified.
 - `docs/architecture.md` – system design and data flow
 - `docs/data_formats.md` – coordinate conventions, Triton I/O, output files
 - `docs/development.md` – environment, tests, style, known gaps
-- `docs/da3_vo_benchmark.md` – DA3 model benchmark results for VO
+- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time).
+  Charts from `benchmark/plot_benchmark.py` go to the wiki's `images/`; don't commit them here.

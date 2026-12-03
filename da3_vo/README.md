@@ -69,7 +69,7 @@ Writes `output_da3_vo_benchmark/results.md`, `results.json`, and per-sequence tr
 | ATE % | RMSE of camera centres after Sim(3) alignment, as % of reference path length: the chained trajectory |
 | RPE rot | mean per-step rotation error of the chained trajectory |
 
-The latest results are in [`docs/da3_vo_benchmark.md`](../docs/da3_vo_benchmark.md).
+The latest results are on the wiki: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy).
 
 ## Code
 
@@ -104,7 +104,7 @@ python benchmark/profile_components.py --trt-profile profile.json --trt-layers l
   --output output_da3_vo_profile/da3_base_5_trt_fp16.json
 ```
 
-Results: [`docs/da3_vo_benchmark.md`](../docs/da3_vo_benchmark.md).
+Results: [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time) on the wiki.
 
 ### Extending `DA3VOBase`
 

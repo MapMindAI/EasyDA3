@@ -3,7 +3,7 @@
     python benchmark/plot_benchmark.py \
         --results output_da3_vo_benchmark/results.json output_da3_vo_benchmark_base10_cpu/results.json \
         --latency output_da3_vo_latency/gpu.json output_da3_vo_latency/cpu.json \
-        --output-dir docs/images
+        --output-dir output_da3_vo_charts
 
 Writes:
   da3_vo_accuracy.png  one panel per metric (no shared axis): bar = mean over sequences, dots = each sequence
@@ -301,7 +301,7 @@ def main() -> None:
     parser.add_argument("--profiles", nargs="+", default=[], help="profile_components.py json files")
     parser.add_argument("--profile-labels", nargs="+", default=None, help="Legend label per profile file")
     parser.add_argument("--highlight", default="da3_base_5", help="Model name shown in bold")
-    parser.add_argument("--output-dir", default="docs/images")
+    parser.add_argument("--output-dir", default="output_da3_vo_charts")
     args = parser.parse_args()
 
     out_dir = Path(args.output_dir)
