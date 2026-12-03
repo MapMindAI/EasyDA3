@@ -1,0 +1,15 @@
+# EasyDA3 documentation
+
+| Doc | Read it when |
+| --- | --- |
+| [repo_structure.md](repo_structure.md) | You need to find where something lives |
+| [architecture.md](architecture.md) | You need to understand how the SLAM and MVS pipelines work |
+| [data_formats.md](data_formats.md) | You are reading/writing poses, depth, Triton tensors, or output files |
+| [development.md](development.md) | You are setting up an environment, running tests, or contributing |
+
+Usage guides for each application:
+
+- [DA3 SLAM](../da3_slam/README.md)
+- [DA3 MVS](../da3_mvs/README.md)
+
+Agent-oriented summary: [AGENTS.md](../AGENTS.md).

@@ -1,5 +1,10 @@
 # Easy DA3
 
+Python clients for DepthAnything3 (served by Triton): a real-time DA3 SLAM pipeline and an offline COLMAP-posed MVS pipeline.
+
+* Docs: [docs/](docs/README.md) — [repo structure](docs/repo_structure.md), [architecture](docs/architecture.md), [data formats](docs/data_formats.md), [development](docs/development.md)
+* Agent guide: [AGENTS.md](AGENTS.md)
+
 # Build environment
 
 ```

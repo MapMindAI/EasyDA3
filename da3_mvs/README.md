@@ -42,8 +42,8 @@ python da3_client.py \
   --output-dir /path/to/output \
   --chunk-size 10 \
   --min-shared-points 20 \
-  --min-distance 0.02 \
-  --min-rot 2.0
+  --min-distance 0.04 \
+  --min-rot 4.0
 ```
 
 ### What `da3_client.py` does
@@ -84,8 +84,8 @@ python fuse_rgbd_tsdf.py \
 - Depth pixels with confidence `< conf-threshold` are filtered out.
 - Default `--conf-threshold` is `2.0`.
 - You can tune:
-  - `--voxel-length` (default `0.02`)
-  - `--sdf-trunc` (default `0.08`)
+  - `--voxel-length` (default `0.04`)
+  - `--sdf-trunc` (default `0.12`)
   - `--depth-trunc` (default `20.0`)
 
 ## Quick Utility Test (Chunk Print)
