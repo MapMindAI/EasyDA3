@@ -33,20 +33,28 @@ EasyDA3/
 │
 ├── da3_vo/                    DA3-only visual odometry + model benchmark
 │   ├── README.md
-│   ├── models.py              DA3ModelSpec registry: name, frames per call N, input size, ONNX path
-│   ├── backends.py            DA3Backend base; TritonDA3Backend, OnnxRuntimeDA3Backend; DA3Prediction
-│   ├── preprocess.py          Center-crop + resize to 504x280; CropResize maps intrinsics back
-│   ├── vo_base.py             DA3VOBase (abstract) and SequentialDA3VO (sliding windows)
-│   ├── metrics.py             Umeyama Sim(3), ATE/RPE, in-window relative-pose metrics
-│   ├── datasets.py            Image-folder and COLMAP-sequence loaders (reference poses)
-│   ├── trajectory_io.py       TUM trajectory writer, trajectory plots
-│   ├── cli_common.py          Shared CLI arguments
-│   ├── run_vo.py              CLI: VO on one sequence with one model
-│   ├── benchmark.py           CLI: all models x sequences -> results.md / results.json
-│   ├── triton_repo.py         Writes a Triton repository with one model per DA3 variant
-│   ├── run_triton_server.sh   Starts Triton (explicit model control) on that repository
+│   ├── __init__.py            Public API (DA3VOBase, SequentialDA3VO, backends, model specs)
+│   ├── model/                 DA3 model access
+│   │   ├── specs.py           DA3ModelSpec registry: name, frames per call N, input size, ONNX path
+│   │   ├── backends.py        DA3Backend base; TritonDA3Backend, OnnxRuntimeDA3Backend; DA3Prediction
+│   │   └── preprocess.py      Center-crop + resize to 504x280; CropResize maps intrinsics back
+│   ├── vo/                    VO algorithms
+│   │   ├── base.py            DA3VOBase (abstract), VOFrame / WindowRecord / VOStepResult records
+│   │   └── sequential.py      SequentialDA3VO (sliding windows, depth-ratio scale)
+│   ├── evaluation/            Evaluation against reference poses
+│   │   ├── metrics.py         Umeyama Sim(3), ATE/RPE, in-window relative-pose metrics
+│   │   ├── datasets.py        Image-folder and COLMAP-sequence loaders (reference poses)
+│   │   └── trajectory_io.py   TUM trajectory writer, trajectory plots
+│   ├── scripts/               CLIs
+│   │   ├── run_vo.py          VO on one sequence with one model
+│   │   ├── benchmark.py       All models x sequences -> results.md / results.json
+│   │   ├── benchmark_latency.py  Inference time per model (e.g. CPU only), no VO
+│   │   └── cli_common.py      Shared CLI arguments
+│   ├── triton/
+│   │   ├── triton_repo.py     Writes model_repository/ with one Triton model per DA3 variant
+│   │   └── run_triton_server.sh  Starts Triton (explicit model control) on it
 │   ├── logging_utils.py       Same as da3_slam/logging_utils.py
-│   └── tests/test_da3_vo.py   Synthetic-backend tests
+│   └── tests/test_vo.py       Synthetic-backend tests
 │
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md
@@ -84,4 +92,4 @@ EasyDA3/
 ## Ignored / generated paths
 
 From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `output_da3_vo/`,
-`output_da3_vo_benchmark/`, `da3_vo/triton_model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.
+`output_da3_vo_benchmark/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.

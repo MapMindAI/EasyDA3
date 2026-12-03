@@ -14,14 +14,16 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from pathlib import Path
 
-try:
-    from .models import DEFAULT_ONNX_DIR, MODEL_SPECS, DA3ModelSpec
-except ImportError:
-    from models import DEFAULT_ONNX_DIR, MODEL_SPECS, DA3ModelSpec
+if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-DEFAULT_OUTPUT = Path(__file__).resolve().parent / "triton_model_repository"
+from da3_vo.model.specs import DEFAULT_ONNX_DIR, MODEL_SPECS, DA3ModelSpec
+
+
+DEFAULT_OUTPUT = Path(__file__).resolve().parent / "model_repository"
 
 CONFIG_TEMPLATE = """name: "{name}"
 platform: "onnxruntime_onnx"

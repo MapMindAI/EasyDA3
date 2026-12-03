@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 EASY_TENSORRT_DIR = REPO_ROOT / "third_party" / "EasyTensorRT"
 DEFAULT_ONNX_DIR = EASY_TENSORRT_DIR / "model_repository" / "depthanything3_onnx" / "1"
 

@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import sys
+from pathlib import Path
 import os
 from typing import List
 
-try:
-    from .backends import DA3Backend, create_backend
-    from .datasets import SequenceData, load_colmap_sequence, load_image_folder
-    from .models import DA3ModelSpec
-except ImportError:
-    from backends import DA3Backend, create_backend
-    from datasets import SequenceData, load_colmap_sequence, load_image_folder
-    from models import DA3ModelSpec
+if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from da3_vo.evaluation.datasets import SequenceData, load_colmap_sequence, load_image_folder
+from da3_vo.model.backends import DA3Backend, create_backend
+from da3_vo.model.specs import DA3ModelSpec
 
 
 def add_backend_args(parser: argparse.ArgumentParser) -> None:

@@ -26,10 +26,10 @@ pip install onnxruntime-gpu                               # only for --backend o
 ### Serve the models with Triton (recommended)
 
 ```bash
-GRPC_PORT=8001 ./da3_vo/run_triton_server.sh
+GRPC_PORT=8001 ./da3_vo/triton/run_triton_server.sh
 ```
 
-The script writes `da3_vo/triton_model_repository/` (one Triton model per variant, symlinked to the submodule's
+The script writes `da3_vo/triton/model_repository/` (one Triton model per variant, symlinked to the submodule's
 ONNX files) and starts `ghcr.io/mapmindai/tritonserver_amd64` with `--model-control-mode=explicit`. Clients
 load the variant they need and unload it when done, so only one DA3 model uses GPU memory at a time.
 
@@ -39,7 +39,7 @@ else CPU, which is slow).
 ## Run VO
 
 ```bash
-python da3_vo/run_vo.py --model da3_base_5 --triton-url localhost:8001 \
+python da3_vo/scripts/run_vo.py --model da3_base_5 --triton-url localhost:8001 \
   --colmap-root /data/VID_20260904_155849_009 --colmap-prefix front/ --step 2 --max-frames 40
 ```
 
@@ -54,7 +54,7 @@ Output in `output_da3_vo/<sequence>_<model>/`: `trajectory.txt` (TUM: `frame tx 
 ## Benchmark all models
 
 ```bash
-python da3_vo/benchmark.py --models all --triton-url localhost:8001 \
+python da3_vo/scripts/benchmark.py --models all --triton-url localhost:8001 \
   --colmap-root /data/seq_a --colmap-root /data/seq_b --colmap-prefix front/ --step 2 --max-frames 150
 ```
 
@@ -73,17 +73,25 @@ The latest results are in [`docs/da3_vo_benchmark.md`](../docs/da3_vo_benchmark.
 
 ## Code
 
-| file | contents |
-| --- | --- |
-| `models.py` | `DA3ModelSpec` registry (name, N, input size, ONNX path) |
-| `backends.py` | `DA3Backend` base, `TritonDA3Backend`, `OnnxRuntimeDA3Backend`, `DA3Prediction` |
-| `preprocess.py` | center-crop + resize to the model aspect ratio; `CropResize` maps intrinsics back |
-| `vo_base.py` | `DA3VOBase` (abstract) and `SequentialDA3VO` |
-| `metrics.py` | Umeyama Sim(3), ATE / RPE, in-window metrics |
-| `datasets.py` | image-folder and COLMAP-sequence loaders |
-| `run_vo.py`, `benchmark.py` | CLIs |
-| `triton_repo.py`, `run_triton_server.sh` | Triton model repository + server |
-| `tests/` | synthetic-backend tests (`PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests`) |
+```
+da3_vo/
+├── model/        specs.py (DA3ModelSpec registry), backends.py (DA3Backend, Triton / onnxruntime), preprocess.py
+├── vo/           base.py (DA3VOBase), sequential.py (SequentialDA3VO)
+├── evaluation/   metrics.py (Sim3, ATE/RPE, in-window error), datasets.py, trajectory_io.py
+├── scripts/      run_vo.py, benchmark.py, benchmark_latency.py, cli_common.py
+├── triton/       triton_repo.py, run_triton_server.sh, model_repository/ (generated)
+└── tests/        synthetic-backend tests
+```
+
+Scripts run either as files (`python da3_vo/scripts/run_vo.py`) or as modules (`python -m da3_vo.scripts.run_vo`).
+Tests: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests`.
+
+### Timing only
+
+```bash
+python da3_vo/scripts/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
+  --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
+```
 
 ### Extending `DA3VOBase`
 
@@ -91,6 +99,8 @@ The latest results are in [`docs/da3_vo_benchmark.md`](../docs/da3_vo_benchmark.
 overrides two methods:
 
 ```python
+from da3_vo.vo import DA3VOBase, WindowAlignment
+
 class MyVO(DA3VOBase):
     def next_window_frame_ids(self, final: bool) -> list[int] | None:
         ...  # which frames go into the next DA3 call (exactly N), or None to wait

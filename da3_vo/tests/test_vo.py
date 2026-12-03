@@ -3,11 +3,11 @@ import math
 import numpy as np
 import pytest
 
-from da3_vo.backends import DA3Backend
-from da3_vo.metrics import trajectory_metrics, umeyama_sim3, window_metrics
-from da3_vo.models import DA3ModelSpec, get_model_spec
-from da3_vo.preprocess import center_crop_resize
-from da3_vo.vo_base import SequentialDA3VO
+from da3_vo.model.backends import DA3Backend
+from da3_vo.evaluation.metrics import trajectory_metrics, umeyama_sim3, window_metrics
+from da3_vo.model.specs import DA3ModelSpec, get_model_spec
+from da3_vo.model.preprocess import center_crop_resize
+from da3_vo.vo.sequential import SequentialDA3VO
 
 H, W = 28, 50  # small model resolution keeps the tests fast
 PLANE_Z = 12.0

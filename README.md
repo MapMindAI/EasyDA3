@@ -60,8 +60,8 @@ shared frames. No optical flow, no pose graph. Includes a benchmark of all DA3 v
 
 ```
 git submodule update --init third_party/EasyTensorRT
-GRPC_PORT=8001 ./da3_vo/run_triton_server.sh
-python da3_vo/run_vo.py --model da3_base_5 --triton-url localhost:8001 --image-dir /path/to/images
+GRPC_PORT=8001 ./da3_vo/triton/run_triton_server.sh
+python da3_vo/scripts/run_vo.py --model da3_base_5 --triton-url localhost:8001 --image-dir /path/to/images
 ```
 
 * [See detailed read me](da3_vo/README.md), [benchmark results](docs/da3_vo_benchmark.md)

@@ -21,7 +21,7 @@ The DA3 model is served by Triton from [EasyTensorRT](https://github.com/MapMind
 
 - `da3_slam` works with the image-only DA3 model (branch `ly_da3_pair` is referenced in `da3_slam/README.md`).
 - `da3_mvs` needs the pose-input model (EasyTensorRT PR #6).
-- `da3_vo` serves all variants from the submodule with `./da3_vo/run_triton_server.sh` (`GRPC_PORT` sets the
+- `da3_vo` serves all variants from the submodule with `./da3_vo/triton/run_triton_server.sh` (`GRPC_PORT` sets the
   host port; use another port if 8001 is taken on your machine).
 
 ## Test data

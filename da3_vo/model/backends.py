@@ -1,7 +1,7 @@
 """Inference backends for the fixed-frame-count DA3 ONNX models.
 
 - OnnxRuntimeDA3Backend: runs the ONNX file in-process with onnxruntime (CPU or CUDA provider).
-- TritonDA3Backend: calls a Triton server that serves the same ONNX files (see run_triton_server.sh).
+- TritonDA3Backend: calls a Triton server that serves the same ONNX files (see triton/run_triton_server.sh).
 
 Both return a DA3Prediction at model resolution.
 """
@@ -16,12 +16,8 @@ from typing import Dict, Optional, Sequence
 
 import numpy as np
 
-try:
-    from .logging_utils import get_logger
-    from .models import DEFAULT_ONNX_DIR, DA3ModelSpec
-except ImportError:
-    from logging_utils import get_logger
-    from models import DEFAULT_ONNX_DIR, DA3ModelSpec
+from ..logging_utils import get_logger
+from .specs import DEFAULT_ONNX_DIR, DA3ModelSpec
 
 
 logger = get_logger(__name__)
@@ -138,7 +134,7 @@ class TritonDA3Backend(DA3Backend):
     """Triton client for one DA3 variant.
 
     The server is expected to serve each variant under its own model name (e.g. `da3_base_5`), as set up by
-    `da3_vo/run_triton_server.sh`. With `manage_model=True` the client loads the model on start and unloads it on
+    `da3_vo/triton/run_triton_server.sh`. With `manage_model=True` the client loads the model on start and unloads it on
     close; this needs the server to run with `--model-control-mode=explicit`.
     """
 

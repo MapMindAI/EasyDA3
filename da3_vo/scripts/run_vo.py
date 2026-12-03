@@ -1,6 +1,6 @@
 """Run DA3-only VO (SequentialDA3VO) on one image sequence with one DA3 model.
 
-    python da3_vo/run_vo.py --model da3_base_5 --backend triton --triton-url localhost:8001 \
+    python da3_vo/scripts/run_vo.py --model da3_base_5 --backend triton --triton-url localhost:8001 \
         --colmap-root /path/to/session --colmap-prefix front/ --output-dir output_da3_vo
 
 Writes trajectory.txt (TUM, camera-to-world), trajectory.png, and metrics.json when reference poses exist.
@@ -9,6 +9,7 @@ Writes trajectory.txt (TUM, camera-to-world), trajectory.png, and metrics.json w
 from __future__ import annotations
 
 import argparse
+import sys
 import json
 import time
 from pathlib import Path
@@ -16,20 +17,15 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-try:
-    from .cli_common import add_backend_args, add_sequence_args, load_sequences, make_backend
-    from .logging_utils import configure_logging, get_logger
-    from .metrics import align_trajectory, trajectory_metrics, window_metrics
-    from .models import DEFAULT_MODEL, get_model_spec, list_model_names
-    from .trajectory_io import plot_trajectories, save_tum_trajectory
-    from .vo_base import SequentialDA3VO
-except ImportError:
-    from cli_common import add_backend_args, add_sequence_args, load_sequences, make_backend
-    from logging_utils import configure_logging, get_logger
-    from metrics import align_trajectory, trajectory_metrics, window_metrics
-    from models import DEFAULT_MODEL, get_model_spec, list_model_names
-    from trajectory_io import plot_trajectories, save_tum_trajectory
-    from vo_base import SequentialDA3VO
+if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from da3_vo.evaluation.metrics import align_trajectory, trajectory_metrics, window_metrics
+from da3_vo.evaluation.trajectory_io import plot_trajectories, save_tum_trajectory
+from da3_vo.logging_utils import configure_logging, get_logger
+from da3_vo.model.specs import DEFAULT_MODEL, get_model_spec, list_model_names
+from da3_vo.scripts.cli_common import add_backend_args, add_sequence_args, load_sequences, make_backend
+from da3_vo.vo.sequential import SequentialDA3VO
 
 
 logger = get_logger(__name__)
