@@ -154,6 +154,78 @@ onnxruntime expands some ops when it loads the model (softmax and GELU become se
 name). Those kernels are assigned to the module of the kernel that ran just before them, so every millisecond is
 accounted for (unassigned: 0.7 ms).
 
+### Dataflow
+
+The parts above, as they are wired in the `da3_base_5` ONNX graph (read from the graph, not from the paper).
+Times are **CPU / GPU** ms: onnxruntime FP32 on the i7-10750H / TensorRT FP16 on the GTX 1650 Ti. Block times are
+per block (attention + MLP + norms).
+
+```mermaid
+flowchart TD
+  img["image<br/>1 × 5 × 3 × 280 × 504"] --> pe["Patch embedding: 14 × 14 conv + cls token<br/>5 frames × 721 tokens × 768<br/>0.6 / 0.7 ms"]
+  pe --> b0["Blocks 0–2: self-attention<br/>363 / 81 ms each"]
+  b0 --> ref["Reference-view selection<br/>ArgMin on block-2 features, frames reordered"]
+  ref --> b3["Block 3: self-attention<br/>363 / 81 ms"]
+  b3 --> b4["Block 4: self-attention, RoPE from here on<br/>363 / 81 ms"]
+  b4 --> b5["Block 5: cross-frame attention<br/>1 × 3,605 tokens<br/>731 / 120 ms"]
+  b5 --> b6["Block 6: self-attention<br/>363 / 81 ms"]
+  b6 --> b7["Block 7: cross-frame attention<br/>731 / 120 ms"]
+  b7 --> b8["Block 8: self-attention<br/>363 / 81 ms"]
+  b8 --> b9["Block 9: cross-frame attention<br/>731 / 120 ms"]
+  b9 --> b10["Block 10: self-attention<br/>363 / 81 ms"]
+  b10 --> b11["Block 11: cross-frame attention<br/>731 / 120 ms"]
+  b4 & b5 --> f1["Feature 1<br/>block 4 ‖ norm(block 5)"]
+  b6 & b7 --> f2["Feature 2<br/>block 6 ‖ norm(block 7)"]
+  b8 & b9 --> f3["Feature 3<br/>block 8 ‖ norm(block 9)"]
+  b10 & b11 --> f4["Feature 4<br/>block 10 ‖ norm(block 11)"]
+  f1 & f2 & f3 & f4 --> dpt["DPT depth head<br/>project + resize, 4 fusion stages, output convs<br/>929 / 37 ms"]
+  f4 -->|"token 0, 1,536-d"| cam["Camera head<br/>MLP → FOV, quaternion, translation<br/>0.9 / 0.1 ms"]
+  dpt --> depth["depth, depth_conf<br/>1 × 5 × 280 × 504"]
+  cam --> pose["intrinsics 1 × 5 × 3 × 3<br/>extrinsics (w2c) 1 × 5 × 3 × 4"]
+
+  classDef self fill:#dbe9fb,stroke:#257de0,color:#191919
+  classDef cross fill:#fde3d4,stroke:#f47230,color:#191919
+  classDef head fill:#f2f2f2,stroke:#666666,color:#191919
+  class b0,b3,b4,b6,b8,b10 self
+  class b5,b7,b9,b11 cross
+  class dpt,cam head
+```
+
+- Blue blocks attend within each frame (5 sequences of 721 tokens); orange blocks attend across all 5 frames
+  (1 sequence of 3,605 tokens). Backbone total: 8 × 363 + 4 × 731 ≈ 5,830 ms on CPU, 8 × 81 + 4 × 120 ≈ 1,130 ms
+  on the GPU.
+- The four features concatenate the output of a self-attention block with the normalised output of the
+  cross-frame block after it (2 × 768 channels), with the frames put back in input order. The depth head uses all
+  four; the camera head uses only token 0 of the last one.
+- 721 tokens per frame = 20 × 36 patches + 1 cls token.
+
+Inside one block (blocks 0–3 skip RoPE). Times are per block, CPU / GPU:
+
+```mermaid
+flowchart TD
+  x["tokens in<br/>self: 5 × 721 × 768 · cross: 1 × 3,605 × 768"] --> n1["LayerNorm"]
+  n1 --> qkv["QKV projection 768 → 3 × 768<br/>self 56.8 / 16.8 · cross 54.7 / 16.3"]
+  qkv --> qk["Q/K norm + RoPE<br/>self 13.1 / 0.1 · cross 26.9 / 0.5"]
+  qk --> sdpa["Q·Kᵀ → softmax → · V, 12 heads × 64<br/>self 81.4 / 11.1 · cross 436.4 / 50.3"]
+  sdpa --> proj["Output projection 768 → 768<br/>self 17.9 / 5.5 · cross 18.1 / 5.4"]
+  proj --> r1(("+ layer scale<br/>residual"))
+  x --> r1
+  r1 --> n2["LayerNorm"]
+  n2 --> mlp["MLP: fc1 768 → 3,072, GELU, fc2 3,072 → 768<br/>self 172 / 47 · cross 171 / 47"]
+  mlp --> r2(("+ layer scale<br/>residual"))
+  r1 --> r2
+  r2 --> y["tokens out"]
+
+  classDef hot fill:#fde3d4,stroke:#f47230,color:#191919
+  class sdpa hot
+```
+
+- Only the attention core (orange) depends on the token grouping: its cost grows with the square of the sequence
+  length, so it is 5.4× more expensive in a cross-frame block on CPU and 4.5× on the GPU. Everything else costs
+  the same in both kinds of block because it is applied to each token separately.
+- Not shown: reshapes and transposes (12–14 ms on CPU, under 0.3 ms on the GPU) and the norms, layer scales and
+  residual adds (9–10 ms on CPU, 0.3 ms on the GPU).
+
 ### CPU only (onnxruntime, i7-10750H), 10 runs
 
 | part | component | ms | share |
