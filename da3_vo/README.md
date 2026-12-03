@@ -78,7 +78,7 @@ da3_vo/
 ├── model/        specs.py (DA3ModelSpec registry), backends.py (DA3Backend, Triton / onnxruntime), preprocess.py
 ├── vo/           base.py (DA3VOBase), sequential.py (SequentialDA3VO)
 ├── evaluation/   metrics.py (Sim3, ATE/RPE, in-window error), datasets.py, trajectory_io.py
-├── scripts/      run_vo.py, benchmark.py, benchmark_latency.py, cli_common.py
+├── scripts/      run_vo.py, benchmark.py, benchmark_latency.py, profile_components.py, plot_benchmark.py, cli_common.py
 ├── triton/       triton_repo.py, run_triton_server.sh, model_repository/ (generated)
 └── tests/        synthetic-backend tests
 ```
@@ -92,6 +92,18 @@ Tests: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests`.
 python da3_vo/scripts/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
   --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
 ```
+
+Time per model part (DINOv2 self-attention, cross-frame attention, MLP, depth head, camera head):
+
+```bash
+python da3_vo/scripts/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
+  --image-dir /data/seq/images/front --output output_da3_vo_profile/da3_base_5_cpu.json
+# or from a TensorRT engine profile (trtexec --profilingVerbosity=detailed --exportProfile --exportLayerInfo)
+python da3_vo/scripts/profile_components.py --trt-profile profile.json --trt-layers layers.json \
+  --output output_da3_vo_profile/da3_base_5_trt_fp16.json
+```
+
+Results: [`docs/da3_vo_benchmark.md`](../docs/da3_vo_benchmark.md).
 
 ### Extending `DA3VOBase`
 

@@ -49,6 +49,8 @@ EasyDA3/
 │   │   ├── run_vo.py          VO on one sequence with one model
 │   │   ├── benchmark.py       All models x sequences -> results.md / results.json
 │   │   ├── benchmark_latency.py  Inference time per model (e.g. CPU only), no VO
+│   │   ├── profile_components.py  Time per model part (backbone attention / MLP / heads), ORT or TensorRT
+│   │   ├── plot_benchmark.py  Charts for docs/da3_vo_benchmark.md
 │   │   └── cli_common.py      Shared CLI arguments
 │   ├── triton/
 │   │   ├── triton_repo.py     Writes model_repository/ with one Triton model per DA3 variant

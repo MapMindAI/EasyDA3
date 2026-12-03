@@ -11,10 +11,13 @@ Which DA3 ONNX export should `da3_vo` use? All five exports in `third_party/Easy
   about **half** those of every small model (0.46° vs 0.92–0.95°, 2.8° vs 5.8–6.7°, averaged over 4 sequences).
   `da3_base_10` is no more accurate per frame (0.51°, 3.5°).
 - It fits a 4 GB GPU. `da3_base_10` does not: ONNX Runtime fails with out-of-memory on the GTX 1650 Ti.
-- It costs 0.63 s per frame with ONNX Runtime on a GTX 1650 Ti. A TensorRT FP16 plan should be about 2.4× faster
-  (EasyTensorRT measured DA3 on this GPU at 2.9 s → 1.2 s for 10 images).
+- It costs 0.63 s per frame with ONNX Runtime on a GTX 1650 Ti. A TensorRT FP16 engine of the same model runs
+  in 1.17 s per call instead of 2.53 s, i.e. about **0.29 s per frame** (2.2× faster).
 - Chained-trajectory ATE is 2.8% of path length. That is better than every small model (3.5–4.8%) and close to
   `da3_base_10` (2.5%).
+
+On a CPU-only machine everything is about 3× slower (`da3_base_5`: 1.9 s per frame on an i7-10750H), so for CPU
+use **`da3_small_5`** (0.6 s per frame); see [CPU only](#speed-gpu-vs-cpu-only).
 
 If speed matters more than accuracy, use **`da3_small_5`**. It is the cheapest per frame (0.22 s), and its pose
 accuracy is no worse than `da3_small_2` or `da3_small_10`. Among the small exports, the 2- and 10-frame windows
@@ -25,7 +28,7 @@ give no accuracy gain.
 | | |
 | --- | --- |
 | Hardware | GTX 1650 Ti (4 GB), 12 CPU threads |
-| Backend | Triton 2.58 ONNX Runtime backend on GPU (`da3_vo/run_triton_server.sh`). `da3_base_10` used CPU onnxruntime 1.26 because GPU ran out of memory, so **its latency is CPU time and not comparable** |
+| Backend | Triton 2.58 ONNX Runtime backend on GPU (`da3_vo/triton/run_triton_server.sh`). `da3_base_10` used CPU onnxruntime 1.26 because GPU ran out of memory, so **its latency is CPU time and not comparable** |
 | Model input | 504x280. Each 1000x1000 90° FOV image is center-cropped to 1000x556, then resized |
 | VO | `SequentialDA3VO`, window overlap 1 (stride N−1); scale from the median depth ratio on the shared frame |
 | Ground truth | COLMAP `sparse/0` poses of the `front/` camera of each 360° rig session |
@@ -53,6 +56,8 @@ give no accuracy gain.
 All numbers are medians per sequence, averaged over sequences.
 
 ## Results: 4 sequences, every 2nd frame
+
+![Accuracy per model: adjacent-frame rotation error, translation-direction error, and ATE](images/da3_vo_accuracy.png)
 
 | model | N | latency ms / call | ms / frame | adj. rot err deg | adj. t-dir err deg | rot err deg, frame 0→k | ATE % | RPE rot deg |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -109,6 +114,130 @@ more accurate.
 
 ![VID_20260904_155849_009](images/da3_vo_VID_20260904_155849_009.png)
 
+## Speed: GPU vs CPU only
+
+Inference time per model with the same 5 real frames, measured with `scripts/benchmark_latency.py` (1 warm-up and
+5 timed calls). **Per VO frame** = latency per call ÷ (N − 1): with window overlap 1, each call yields N − 1 new
+frames.
+
+| model | N | GPU ms / call | GPU ms / VO frame | CPU-only ms / call | CPU-only ms / VO frame | CPU ÷ GPU |
+| --- | --- | --- | --- | --- | --- | --- |
+| da3_small_2 | 2 | 297 | 297 | 765 ± 22 | 765 | 2.6× |
+| da3_small_5 | 5 | 881 | **220** | 2,349 ± 64 | **587** | 2.7× |
+| da3_small_10 | 10 | 2,161 | 240 | 7,120 ± 245 | 791 | 3.3× |
+| da3_base_5 | 5 | 2,532 | 633 | 7,447 ± 479 | 1,862 | 2.9× |
+| da3_base_10 | 10 | out of memory | - | 16,423 ± 852 | 1,825 | - |
+
+- GPU: GTX 1650 Ti (4 GB) via Triton's ONNX Runtime backend (FP32 ONNX). CPU only: onnxruntime 1.26
+  `CPUExecutionProvider`, Intel i7-10750H (6 cores / 12 threads), default threading.
+- On this hardware the GPU is only about 3× faster than the CPU. The ranking is the same on both: `small_5` is the
+  cheapest per VO frame, `base_5` costs about 3× more, and `base_10` costs the same as `base_5` per frame on CPU.
+- CPU numbers are noisy on this laptop (one core is permanently busy with kernel interrupt handling and the CPU
+  runs near 99 °C); the ± column is the spread over 5 calls.
+- TensorRT FP16 (`trtexec`, same GPU, `da3_base_5` only): **1,169 ms / call, 292 ms / VO frame**, 2.2× faster than
+  Triton's ONNX Runtime backend.
+
+![Inference time per VO frame, GPU vs CPU only](images/da3_vo_latency.png)
+
+## Where the time goes in `da3_base_5`
+
+`scripts/profile_components.py` runs the model in onnxruntime with profiling on, or reads a TensorRT engine
+profile, and assigns every kernel to one part of the network by its ONNX node name:
+
+- **DINOv2 backbone** (ViT-B, 12 blocks): patch embedding, then per block attention + MLP + norms. Blocks 0–4, 6, 8
+  and 10 use **self-attention** within each frame (5 sequences of 721 tokens). Blocks 5, 7, 9 and 11 use
+  **cross-frame attention** over all 5 frames at once (1 sequence of 3,605 tokens). The type of each block is read
+  from the measured input shape of its Q·Kᵀ product, not assumed.
+- **Heads**: the DPT depth head (`model/head`) and the camera head (`model/cam_dec`).
+
+onnxruntime expands some ops when it loads the model (softmax and GELU become several ops without a module
+name). Those kernels are assigned to the module of the kernel that ran just before them, so every millisecond is
+accounted for (unassigned: 0.7 ms).
+
+### CPU only (onnxruntime, i7-10750H), 10 runs
+
+| part | component | ms | share |
+| --- | --- | --- | --- |
+| DINOv2 backbone | Patch embedding | 0.6 | 0.0% |
+| | Self-attention (8 blocks) | 1,452 | 21.3% |
+| | Cross-frame attention (4 blocks) | 2,199 | **32.2%** |
+| | MLP (12 blocks) | 2,057 | 30.1% |
+| | Norms, layer scale, residuals | 115 | 1.7% |
+| | Token reshuffle, camera token, output norms | 73 | 1.1% |
+| Heads | Depth head (DPT) | 929 | 13.6% |
+| | Camera head | 0.9 | 0.0% |
+| | **Total** | **6,826** | |
+
+Each share varies by at most ±0.2 percentage points across the 10 runs. Absolute times drift by up to about 10%
+between invocations on this machine, so compare shares rather than milliseconds.
+
+![Share of da3_base_5 inference time per component](images/da3_vo_profile_components.png)
+
+Attention cost per block, by step:
+
+| step | self-attention ms / block | cross-frame ms / block |
+| --- | --- | --- |
+| QKV projection | 56.8 | 54.7 |
+| Q/K norm | 3.6 | 7.4 |
+| RoPE | 9.5 | 19.5 |
+| Q·Kᵀ + softmax | 67.4 | **350.4** |
+| attention · V | 14.0 | 86.0 |
+| Output projection | 17.9 | 18.1 |
+| Reshape / transpose / other | 12.3 | 13.6 |
+| **Total** | **182** | **550** |
+
+![Attention cost per block, self vs cross-frame](images/da3_vo_profile_attention.png)
+
+- **The backbone is 86% of the time and the heads 14%.** The camera head is negligible.
+- **One cross-frame block costs about 3× a self-attention block** (550 vs 182 ms). The projections cost the same
+  in both, because they are linear in the number of tokens. The difference is the attention matrix: one
+  3,605 × 3,605 matrix per head instead of five 721 × 721 matrices, so 5× the multiply-adds in Q·Kᵀ and in
+  attention · V. Softmax over that matrix is the largest single cost.
+- So the 4 cross-frame blocks take more time (32%) than the 8 self-attention blocks (21%). Cross-frame attention
+  grows with the square of the window size N, which is why a larger window costs more per frame on the GPU
+  (`small_10` 240 ms vs `small_5` 220 ms per VO frame) despite processing more new frames per call.
+
+### GPU (TensorRT FP16, GTX 1650 Ti), 21 runs
+
+TensorRT fuses many ONNX nodes into one kernel. Built with `--profilingVerbosity=detailed`, each engine layer lists
+the ONNX nodes it came from, so the same breakdown works: a fused layer is split over the components of its source
+nodes. Only 4 ms of the 1,171 ms is in layers that span more than one component (e.g. a norm fused into the next
+matmul), and 4 ms is in reformat copies with no source node.
+
+| part | component | ms | share | CPU share |
+| --- | --- | --- | --- | --- |
+| DINOv2 backbone | Patch embedding | 0.7 | 0.1% | 0.0% |
+| | Self-attention (8 blocks) | 270 | 23.1% | 21.3% |
+| | Cross-frame attention (4 blocks) | 291 | 24.8% | 32.2% |
+| | MLP (12 blocks) | 562 | **48.0%** | 30.1% |
+| | Norms, layer scale, residuals | 3 | 0.3% | 1.7% |
+| | Token reshuffle, camera token, output norms | 3 | 0.3% | 1.1% |
+| Heads | Depth head (DPT) | 37 | 3.1% | 13.6% |
+| | Camera head | 0.1 | 0.0% | 0.0% |
+| | Other (reformat copies) | 4 | 0.4% | 0.0% |
+| | **Total** | **1,171** | | |
+
+TensorRT reports one mean per layer, so there is no per-run spread; its total matches the measured GPU compute time
+(1,169 ms).
+
+Attention cost per block, by step. TensorRT runs Q·Kᵀ, softmax and attention · V as one fused MHA kernel:
+
+| step | self-attention ms / block | cross-frame ms / block |
+| --- | --- | --- |
+| QKV projection | 16.8 | 16.3 |
+| Fused Q·Kᵀ + softmax + attention · V | 11.1 | **50.3** |
+| Output projection | 5.5 | 5.4 |
+| Q/K norm, RoPE, other | 0.3 | 0.7 |
+| **Total** | **33.8** | **72.7** |
+
+- **On the GPU the MLP is the largest cost (48%), not attention.** The fused MHA kernel never writes the
+  attention matrix to memory, which removes most of the softmax cost that dominates on CPU. A cross-frame block
+  costs 2.2× a self-attention block (73 vs 34 ms), against 3× on CPU, and the fused kernel itself is 4.5× slower for
+  cross-frame attention (50 vs 11 ms), close to the 5× more multiply-adds.
+- **The depth head is cheap on the GPU** (3%, 37 ms; 14% on CPU): its convolutions run well in FP16.
+- **The backbone is 97% of the GPU time.** To make `da3_base_5` faster, shrink the backbone work: fewer tokens
+  (lower resolution) cuts MLP and attention together; a smaller window N cuts the cross-frame share.
+
 ## Observations
 
 - **Backbone matters, window size doesn't.** `base_5` has lower adjacent-frame rotation and translation-direction
@@ -132,6 +261,8 @@ more accurate.
   path length or in degrees.
 - One camera (`front/`) of 360° rig footage, cropped to 504x280. Narrower-FOV or different scenes may rank
   differently.
+- The component breakdown covers onnxruntime on CPU and TensorRT FP16 on the GPU. Triton's ONNX Runtime GPU
+  backend was not profiled; its split is likely between the two.
 - Latencies are ONNX Runtime on a GTX 1650 Ti. With TensorRT and a larger GPU the absolute numbers will change; the
   relative cost of the models should not change much.
 - `da3_base_10` accuracy comes from CPU onnxruntime, so its latency columns are not comparable.
@@ -139,13 +270,41 @@ more accurate.
 ## Reproduce
 
 ```bash
-GRPC_PORT=8101 ./da3_vo/run_triton_server.sh          # 8001 if free
+GRPC_PORT=8101 ./da3_vo/triton/run_triton_server.sh          # 8001 if free
 D=/path/to/EasyGaussianSplatting/data
 SEQ="--colmap-root $D/VID_20260904_155849_009 --colmap-root $D/VID_20260904_153909 \
      --colmap-root $D/VID_20260902_113042_00_006 --colmap-root $D/DJI_20261026125945_0013_D \
      --colmap-prefix front/ --step 2 --max-frames 150 --overlap 1"
-python da3_vo/benchmark.py --models da3_small_2 da3_small_5 da3_small_10 da3_base_5 \
+python da3_vo/scripts/benchmark.py --models da3_small_2 da3_small_5 da3_small_10 da3_base_5 \
   --backend triton --triton-url localhost:8101 $SEQ --output-dir output_da3_vo_benchmark
-python da3_vo/benchmark.py --models da3_base_10 --backend onnxruntime $SEQ \
+python da3_vo/scripts/benchmark.py --models da3_base_10 --backend onnxruntime $SEQ \
   --warmup 1 --output-dir output_da3_vo_benchmark_base10_cpu   # 4 GB GPU: CPU only
+
+# speed: GPU (Triton) and CPU only
+IMG=$D/VID_20260902_113042_00_006/images/front
+python da3_vo/scripts/benchmark_latency.py --backend triton --triton-url localhost:8101 --image-dir $IMG \
+  --output output_da3_vo_latency/gpu.json
+python da3_vo/scripts/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
+  --image-dir $IMG --output output_da3_vo_latency/cpu.json
+
+# where the time goes in da3_base_5 (CPU)
+python da3_vo/scripts/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
+  --image-dir $IMG --runs 10 --warmup 2 --output output_da3_vo_profile/da3_base_5_cpu.json
+
+# where the time goes in da3_base_5 (GPU, TensorRT FP16; run trtexec inside the Triton image)
+docker run --rm --gpus all -v $PWD:/repo ghcr.io/mapmindai/tritonserver_amd64:latest \
+  /usr/src/tensorrt/bin/trtexec \
+  --onnx=/repo/third_party/EasyTensorRT/model_repository/depthanything3_onnx/1/da3_base_5_504x280.onnx \
+  --fp16 --precisionConstraints=obey --profilingVerbosity=detailed --separateProfileRun --iterations=20 \
+  --exportProfile=/repo/output_da3_vo_profile/trt/profile.json --exportLayerInfo=/repo/output_da3_vo_profile/trt/layers.json
+python da3_vo/scripts/profile_components.py --model da3_base_5 --trt-profile output_da3_vo_profile/trt/profile.json \
+  --trt-layers output_da3_vo_profile/trt/layers.json --output output_da3_vo_profile/da3_base_5_trt_fp16.json
+
+# charts
+python da3_vo/scripts/plot_benchmark.py \
+  --results output_da3_vo_benchmark/results.json output_da3_vo_benchmark_base10_cpu/results.json \
+  --latency output_da3_vo_latency/gpu.json output_da3_vo_latency/cpu.json \
+  --latency-labels "GPU: GTX 1650 Ti, Triton ONNX Runtime" "CPU only: onnxruntime, 12 threads" \
+  --profiles output_da3_vo_profile/da3_base_5_cpu.json output_da3_vo_profile/da3_base_5_trt_fp16.json \
+  --profile-labels "CPU: onnxruntime FP32, i7-10750H" "GPU: TensorRT FP16, GTX 1650 Ti" --output-dir docs/images
 ```
