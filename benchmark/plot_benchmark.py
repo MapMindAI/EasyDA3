@@ -201,6 +201,54 @@ def plot_profile_components(profiles: List[str], labels: List[str], out: Path) -
     plt.close(fig)
 
 
+def plot_profile_stages(profiles: List[str], labels: List[str], out: Path) -> None:
+    """Time per pipeline stage (per image / cross-view / camera head / depth head), one bar per profile."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    data = []
+    for path in profiles:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        data.append(({st["key"]: st for st in d["stages"]}, d.get("first_cross_block", 5)))
+    first_cross = data[0][1]
+    names = {
+        "per_image": f"1. Per image\npatch embedding + blocks 0–{first_cross - 1}",
+        "cross_view": f"2. Cross-view\nreference selection + blocks {first_cross}–11",
+        "camera_head": "3. Camera head",
+        "depth_head": "4. Depth head (DPT)",
+    }
+    keys = list(names)
+    n = len(data)
+    height = 0.8 / n
+    y = np.arange(len(keys))[::-1]
+    xmax = max(d[k]["percent"] for d, _ in data for k in keys) * 1.3
+
+    fig, ax = plt.subplots(figsize=(9.5, 0.75 * len(keys) * max(1, n * 0.8) + 1.6))
+    for i, ((d, _), label) in enumerate(zip(data, labels)):
+        offset = (n - 1) / 2 * height - i * height
+        for yi, k in zip(y, keys):
+            pct, ms = d[k]["percent"], d[k]["ms"]
+            ax.barh(yi + offset, pct, height=height * 0.85, color=SERIES[i % len(SERIES)], zorder=2)
+            ms_txt = f"{ms:,.0f} ms" if ms >= 10 else f"{ms:.1f} ms"
+            ax.text(pct + xmax * 0.01, yi + offset, f"{pct:.1f}%  ({ms_txt})", va="center", fontsize=8.5, color=TEXT)
+    ax.set_yticks(y)
+    ax.set_yticklabels([names[k] for k in keys], fontsize=9.5, color=TEXT)
+    ax.set_xlim(0, xmax)
+    ax.set_xlabel("share of inference time (%)", fontsize=9, color=TEXT_2)
+    ax.set_title("da3_base_5: time per stage (5 frames, 504x280)", fontsize=11, color=TEXT, loc="left", pad=10)
+    if n > 1:
+        handles = [plt.Rectangle((0, 0), 1, 1, color=SERIES[i % len(SERIES)]) for i in range(n)]
+        ax.legend(handles, labels, loc="lower right", frameon=False, fontsize=9, labelcolor=TEXT)
+    _style_axis(ax)
+    fig.tight_layout()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=150, facecolor="white")
+    plt.close(fig)
+
+
 def plot_attention_steps(profile: str, out: Path, device: str = "") -> None:
     """Per-block time of each attention step: self-attention vs cross-frame attention."""
     import matplotlib
@@ -268,6 +316,9 @@ def main() -> None:
         labels = args.profile_labels or [Path(p).stem for p in args.profiles]
         plot_profile_components(args.profiles, labels, out_dir / "da3_vo_profile_components.png")
         print(out_dir / "da3_vo_profile_components.png")
+        if all("stages" in json.load(open(p, encoding="utf-8")) for p in args.profiles):
+            plot_profile_stages(args.profiles, labels, out_dir / "da3_vo_profile_stages.png")
+            print(out_dir / "da3_vo_profile_stages.png")
         with_steps = [(p, l) for p, l in zip(args.profiles, labels) if "attention_steps" in json.load(open(p))]
         if with_steps:
             plot_attention_steps(with_steps[0][0], out_dir / "da3_vo_profile_attention.png", device=with_steps[0][1])

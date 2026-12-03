@@ -57,7 +57,7 @@ EasyDA3/
 ├── benchmark/                 DA3 model benchmarks for da3_vo (results: docs/da3_vo_benchmark.md)
 │   ├── benchmark.py           All models x sequences through SequentialDA3VO -> results.md / results.json
 │   ├── benchmark_latency.py   Inference time per model (e.g. CPU only), no VO
-│   ├── profile_components.py  Time per model part (backbone attention / MLP / heads), ORT or TensorRT
+│   ├── profile_components.py  Time per stage (per image / cross-view / heads) and component, ORT or TensorRT
 │   └── plot_benchmark.py      Charts for docs/da3_vo_benchmark.md
 │
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model

@@ -142,58 +142,127 @@ frames.
 ## Where the time goes in `da3_base_5`
 
 `benchmark/profile_components.py` runs the model in onnxruntime with profiling on, or reads a TensorRT engine
-profile, and assigns every kernel to one part of the network by its ONNX node name:
+profile, and assigns every kernel to a stage of the model by its ONNX node name. There are four stages:
 
-- **DINOv2 backbone** (ViT-B, 12 blocks): patch embedding, then per block attention + MLP + norms. Blocks 0–4, 6, 8
-  and 10 use **self-attention** within each frame (5 sequences of 721 tokens). Blocks 5, 7, 9 and 11 use
-  **cross-frame attention** over all 5 frames at once (1 sequence of 3,605 tokens). The type of each block is read
-  from the measured input shape of its Q·Kᵀ product, not assumed.
-- **Heads**: the DPT depth head (`model/head`) and the camera head (`model/cam_dec`).
+1. **Per image**: patch embedding and blocks 0–4 of the DINOv2 backbone (ViT-B). These blocks attend only
+   within a frame, so each frame could be processed on its own, and a frame's result could be kept and reused in
+   the next window.
+2. **Cross-view**: everything from the first cross-frame attention block (block 5) up to the heads: blocks
+   5–11, building the head features, and the reference-view selection.
+3. **Camera head** (`model/cam_dec`): intrinsics and extrinsics.
+4. **Depth head** (`model/head`, DPT): depth and confidence.
 
-onnxruntime expands some ops when it loads the model (softmax and GELU become several ops without a module
-name). Those kernels are assigned to the module of the kernel that ran just before them, so every millisecond is
-accounted for (unassigned: 0.7 ms).
+Block types are not assumed: the attention type of each block is read from the input shape of its Q·Kᵀ product
+(5 sequences of 721 tokens = within frame, 1 sequence of 3,605 tokens = across frames).
+
+**Checked: stage 1 really is per image.** I ran the model on several 5-frame batches that all contain the same
+frame and compared that frame's intermediate features. All comparisons are bit-exact:
+
+- After patch embedding and blocks 0–3, the frame's features are identical whatever the other frames are.
+- Before block 4 the model sets token 0 of each frame to a *reference* or a *non-reference* camera token. The
+  reference frame is chosen from the block-2 features of all frames (an ArgMin over a score). So block 4 is per
+  image *given the frame's role*: its output is identical across batches when the frame has the same role, and
+  differs when the role changes.
+- The reference selection itself mixes frames, so it is counted in stage 2. It is tiny (0.1 ms on the GPU).
+
+So a frame's blocks 0–3 can always be reused, and its block 4 can be reused as long as it is not the reference in
+one window and a non-reference frame in the next.
+
+### Time per stage
+
+CPU: onnxruntime FP32 on the i7-10750H, 10 runs. GPU: TensorRT FP16 on the GTX 1650 Ti, 21 runs.
+
+| stage | CPU ms | CPU share | GPU ms | GPU share | inside the stage (CPU / GPU ms) |
+| --- | --- | --- | --- | --- | --- |
+| 1. Per image: patch embedding + blocks 0–4 | 1,985 | 25.6% | 409 | 35.0% | self-attention 969 / 171, MLP 935 / 236, norms and other 81 / 3 |
+| 2. Cross-view: reference selection + blocks 5–11 | 4,704 | **60.7%** | 721 | **61.5%** | cross-frame attention 2,516 / 291, MLP 1,369 / 326, self-attention 674 / 99, norms and other 146 / 4 |
+| 3. Camera head | 1.1 | 0.0% | 0.1 | 0.0% | |
+| 4. Depth head (DPT) | 1,060 | 13.7% | 37 | 3.1% | |
+| Other (input / output ops, reformat copies) | 0.8 | 0.0% | 4.3 | 0.4% | |
+| **Total** | **7,751** | | **1,171** | | |
+
+![Time per stage of da3_base_5, CPU and GPU](images/da3_vo_profile_stages.png)
+
+- **The cross-view stage is about 60% of the time on both CPU and GPU.** It holds all 4 cross-frame blocks plus 3
+  self-attention blocks that come after frames have mixed.
+- **The per-image stage is a quarter (CPU) to a third (GPU) of the time**, about 400 ms per frame on CPU and 82 ms
+  per frame on the GPU.
+- **The camera head is free; the depth head is 14% on CPU but only 3% on the GPU**, because its convolutions run
+  well in FP16.
+
+What this means for `SequentialDA3VO` (N = 5, overlap 1, so 4 new frames per window):
+
+- **Reusing the shared frame's stage 1** saves 1 of the 5 per-image passes: about 400 ms of 7,751 ms on CPU (5%)
+  and 82 ms of 1,171 ms on the GPU (7%). If the shared frame changes role (reference or not), only its block 4
+  has to be recomputed.
+- **Running stage 1 as frames arrive** does not reduce total compute, but it takes most of the per-image work off
+  the critical path. Once the last frame of a window arrives, only its own stage 1 plus stages 2–4 remain: about
+  6,160 ms instead of 7,751 ms on CPU, and about 840 ms instead of 1,171 ms on the GPU.
+- The cross-view stage is where a speed-up would matter most: it grows with the window size N, and its
+  cross-frame attention grows with the square of N.
 
 ### Dataflow
 
-The parts above, as they are wired in the `da3_base_5` ONNX graph (read from the graph, not from the paper).
-Times are **CPU / GPU** ms: onnxruntime FP32 on the i7-10750H / TensorRT FP16 on the GTX 1650 Ti. Block times are
-per block (attention + MLP + norms).
+The stages as they are wired in the `da3_base_5` ONNX graph (read from the graph, not from the paper). Times are
+**CPU / GPU** ms. Block times are per block (attention + MLP + norms).
 
 ```mermaid
 flowchart TD
-  img["image<br/>1 × 5 × 3 × 280 × 504"] --> pe["Patch embedding: 14 × 14 conv + cls token<br/>5 frames × 721 tokens × 768<br/>0.6 / 0.7 ms"]
-  pe --> b0["Blocks 0–2: self-attention<br/>363 / 81 ms each"]
-  b0 --> ref["Reference-view selection<br/>ArgMin on block-2 features, frames reordered"]
-  ref --> b3["Block 3: self-attention<br/>363 / 81 ms"]
-  b3 --> b4["Block 4: self-attention, RoPE from here on<br/>363 / 81 ms"]
-  b4 --> b5["Block 5: cross-frame attention<br/>1 × 3,605 tokens<br/>731 / 120 ms"]
-  b5 --> b6["Block 6: self-attention<br/>363 / 81 ms"]
-  b6 --> b7["Block 7: cross-frame attention<br/>731 / 120 ms"]
-  b7 --> b8["Block 8: self-attention<br/>363 / 81 ms"]
-  b8 --> b9["Block 9: cross-frame attention<br/>731 / 120 ms"]
-  b9 --> b10["Block 10: self-attention<br/>363 / 81 ms"]
-  b10 --> b11["Block 11: cross-frame attention<br/>731 / 120 ms"]
-  b4 & b5 --> f1["Feature 1<br/>block 4 ‖ norm(block 5)"]
-  b6 & b7 --> f2["Feature 2<br/>block 6 ‖ norm(block 7)"]
-  b8 & b9 --> f3["Feature 3<br/>block 8 ‖ norm(block 9)"]
-  b10 & b11 --> f4["Feature 4<br/>block 10 ‖ norm(block 11)"]
-  f1 & f2 & f3 & f4 --> dpt["DPT depth head<br/>project + resize, 4 fusion stages, output convs<br/>929 / 37 ms"]
-  f4 -->|"token 0, 1,536-d"| cam["Camera head<br/>MLP → FOV, quaternion, translation<br/>0.9 / 0.1 ms"]
+  img["image<br/>1 × 5 × 3 × 280 × 504"] --> pe
+
+  subgraph S1["1. Per image: 1,985 / 409 ms"]
+    pe["Patch embedding: 14 × 14 conv + cls token<br/>5 frames × 721 tokens × 768<br/>0.7 / 0.7 ms"]
+    pe --> b0["Blocks 0–2: self-attention<br/>407 / 81 ms each"]
+    b0 --> b3["Block 3: self-attention<br/>407 / 81 ms"]
+    b3 --> b4["Block 4: self-attention, RoPE from here on<br/>token 0 = reference or non-reference camera token<br/>407 / 81 ms"]
+  end
+
+  subgraph S2["2. Cross-view: 4,704 / 721 ms"]
+    ref["Reference-view selection<br/>ArgMin over all frames, frames reordered<br/>0.1 ms on GPU"]
+    b5["Block 5: cross-frame attention<br/>1 × 3,605 tokens<br/>838 / 120 ms"]
+    b5 --> b6["Block 6: self-attention<br/>407 / 81 ms"]
+    b6 --> b7["Block 7: cross-frame attention<br/>838 / 120 ms"]
+    b7 --> b8["Block 8: self-attention<br/>407 / 81 ms"]
+    b8 --> b9["Block 9: cross-frame attention<br/>838 / 120 ms"]
+    b9 --> b10["Block 10: self-attention<br/>407 / 81 ms"]
+    b10 --> b11["Block 11: cross-frame attention<br/>838 / 120 ms"]
+    f1["Feature 1<br/>block 4 ‖ norm(block 5)"]
+    f2["Feature 2<br/>block 6 ‖ norm(block 7)"]
+    f3["Feature 3<br/>block 8 ‖ norm(block 9)"]
+    f4["Feature 4<br/>block 10 ‖ norm(block 11)"]
+  end
+
+  b0 -.->|"block-2 features of all frames"| ref
+  ref -.->|"order + which frame is the reference"| b3
+  b4 --> b5
+  b4 & b5 --> f1
+  b6 & b7 --> f2
+  b8 & b9 --> f3
+  b10 & b11 --> f4
+
+  subgraph S3["3. Camera head: 1.1 / 0.1 ms"]
+    cam["MLP → FOV, quaternion, translation"]
+  end
+
+  subgraph S4["4. Depth head: 1,060 / 37 ms"]
+    dpt["DPT: project + resize, 4 fusion stages, output convs"]
+  end
+
+  f1 & f2 & f3 & f4 --> dpt
+  f4 -->|"token 0, 1,536-d"| cam
   dpt --> depth["depth, depth_conf<br/>1 × 5 × 280 × 504"]
   cam --> pose["intrinsics 1 × 5 × 3 × 3<br/>extrinsics (w2c) 1 × 5 × 3 × 4"]
 
   classDef self fill:#dbe9fb,stroke:#257de0,color:#191919
   classDef cross fill:#fde3d4,stroke:#f47230,color:#191919
   classDef head fill:#f2f2f2,stroke:#666666,color:#191919
-  class b0,b3,b4,b6,b8,b10 self
-  class b5,b7,b9,b11 cross
+  class pe,b0,b3,b4,b6,b8,b10 self
+  class ref,b5,b7,b9,b11 cross
   class dpt,cam head
 ```
 
-- Blue blocks attend within each frame (5 sequences of 721 tokens); orange blocks attend across all 5 frames
-  (1 sequence of 3,605 tokens). Backbone total: 8 × 363 + 4 × 731 ≈ 5,830 ms on CPU, 8 × 81 + 4 × 120 ≈ 1,130 ms
-  on the GPU.
+- Blue nodes work within each frame (5 sequences of 721 tokens); orange nodes combine frames. Blocks 6, 8 and 10
+  attend within each frame too, but their input already mixes frames, so they belong to stage 2.
 - The four features concatenate the output of a self-attention block with the normalised output of the
   cross-frame block after it (2 × 768 channels), with the frames put back in input order. The depth head uses all
   four; the camera head uses only token 0 of the last one.
@@ -204,14 +273,14 @@ Inside one block (blocks 0–3 skip RoPE). Times are per block, CPU / GPU:
 ```mermaid
 flowchart TD
   x["tokens in<br/>self: 5 × 721 × 768 · cross: 1 × 3,605 × 768"] --> n1["LayerNorm"]
-  n1 --> qkv["QKV projection 768 → 3 × 768<br/>self 56.8 / 16.8 · cross 54.7 / 16.3"]
-  qkv --> qk["Q/K norm + RoPE<br/>self 13.1 / 0.1 · cross 26.9 / 0.5"]
-  qk --> sdpa["Q·Kᵀ → softmax → · V, 12 heads × 64<br/>self 81.4 / 11.1 · cross 436.4 / 50.3"]
-  sdpa --> proj["Output projection 768 → 768<br/>self 17.9 / 5.5 · cross 18.1 / 5.4"]
+  n1 --> qkv["QKV projection 768 → 3 × 768<br/>self 61.8 / 16.8 · cross 61.5 / 16.3"]
+  qkv --> qk["Q/K norm + RoPE<br/>self 16.3 / 0.1 · cross 30.6 / 0.5"]
+  qk --> sdpa["Q·Kᵀ → softmax → · V, 12 heads × 64<br/>self 90.7 / 11.1 · cross 498.5 / 50.3"]
+  sdpa --> proj["Output projection 768 → 768<br/>self 22.0 / 5.5 · cross 20.4 / 5.4"]
   proj --> r1(("+ layer scale<br/>residual"))
   x --> r1
   r1 --> n2["LayerNorm"]
-  n2 --> mlp["MLP: fc1 768 → 3,072, GELU, fc2 3,072 → 768<br/>self 172 / 47 · cross 171 / 47"]
+  n2 --> mlp["MLP: fc1 768 → 3,072, GELU, fc2 3,072 → 768<br/>self 189 / 47 · cross 197 / 47"]
   mlp --> r2(("+ layer scale<br/>residual"))
   r1 --> r2
   r2 --> y["tokens out"]
@@ -221,94 +290,67 @@ flowchart TD
 ```
 
 - Only the attention core (orange) depends on the token grouping: its cost grows with the square of the sequence
-  length, so it is 5.4× more expensive in a cross-frame block on CPU and 4.5× on the GPU. Everything else costs
-  the same in both kinds of block because it is applied to each token separately.
-- Not shown: reshapes and transposes (12–14 ms on CPU, under 0.3 ms on the GPU) and the norms, layer scales and
-  residual adds (9–10 ms on CPU, 0.3 ms on the GPU).
+  length, so it is 5.5× more expensive in a cross-frame block on CPU and 4.5× on the GPU. Everything else costs
+  about the same in both kinds of block because it is applied to each token separately.
+- Not shown: reshapes and transposes (15–18 ms on CPU, under 0.3 ms on the GPU) and the norms, layer scales and
+  residual adds (11–12 ms on CPU, 0.3 ms on the GPU).
 
-### CPU only (onnxruntime, i7-10750H), 10 runs
+### Detail: by component
 
-| part | component | ms | share |
-| --- | --- | --- | --- |
-| DINOv2 backbone | Patch embedding | 0.6 | 0.0% |
-| | Self-attention (8 blocks) | 1,452 | 21.3% |
-| | Cross-frame attention (4 blocks) | 2,199 | **32.2%** |
-| | MLP (12 blocks) | 2,057 | 30.1% |
-| | Norms, layer scale, residuals | 115 | 1.7% |
-| | Token reshuffle, camera token, output norms | 73 | 1.1% |
-| Heads | Depth head (DPT) | 929 | 13.6% |
-| | Camera head | 0.9 | 0.0% |
-| | **Total** | **6,826** | |
+The same profiles, split by kind of work instead of by stage.
 
-Each share varies by at most ±0.2 percentage points across the 10 runs. Absolute times drift by up to about 10%
-between invocations on this machine, so compare shares rather than milliseconds.
+| component | CPU ms | CPU share | GPU ms | GPU share |
+| --- | --- | --- | --- | --- |
+| Patch embedding | 0.7 | 0.0% | 0.7 | 0.1% |
+| Self-attention (8 blocks) | 1,643 | 21.2% | 270 | 23.1% |
+| Cross-frame attention (4 blocks) | 2,516 | **32.5%** | 291 | 24.8% |
+| MLP (12 blocks) | 2,304 | 29.8% | 562 | **48.0%** |
+| Norms, layer scale, residuals | 141 | 1.8% | 3 | 0.3% |
+| Token reshuffle, camera token, output norms | 85 | 1.1% | 3 | 0.3% |
+| Depth head (DPT) | 1,060 | 13.7% | 37 | 3.1% |
+| Camera head | 1.1 | 0.0% | 0.1 | 0.0% |
+| Other (input / output ops, reformat copies) | 0.8 | 0.0% | 4.3 | 0.4% |
+| **Total** | **7,751** | | **1,171** | |
 
 ![Share of da3_base_5 inference time per component](images/da3_vo_profile_components.png)
 
-Attention cost per block, by step:
+Attention cost per block, by step. TensorRT runs Q·Kᵀ, softmax and attention · V as one fused kernel, so the GPU
+only has the sum of the two:
 
-| step | self-attention ms / block | cross-frame ms / block |
+| step | self-attention CPU / GPU ms per block | cross-frame CPU / GPU ms per block |
 | --- | --- | --- |
-| QKV projection | 56.8 | 54.7 |
-| Q/K norm | 3.6 | 7.4 |
-| RoPE | 9.5 | 19.5 |
-| Q·Kᵀ + softmax | 67.4 | **350.4** |
-| attention · V | 14.0 | 86.0 |
-| Output projection | 17.9 | 18.1 |
-| Reshape / transpose / other | 12.3 | 13.6 |
-| **Total** | **182** | **550** |
+| QKV projection | 61.8 / 16.8 | 61.5 / 16.3 |
+| Q/K norm | 4.2 / 0.0 | 8.2 / 0.1 |
+| RoPE | 12.1 / 0.1 | 22.4 / 0.4 |
+| Q·Kᵀ + softmax | 73.7 / fused | **400.6** / fused |
+| attention · V | 17.0 / fused | 97.9 / fused |
+| Q·Kᵀ + softmax + attention · V | 90.7 / 11.1 | 498.5 / **50.3** |
+| Output projection | 22.0 / 5.5 | 20.4 / 5.4 |
+| Reshape / transpose / other | 14.5 / 0.1 | 18.1 / 0.2 |
+| **Total** | **205 / 34** | **629 / 73** |
 
-![Attention cost per block, self vs cross-frame](images/da3_vo_profile_attention.png)
+![Attention cost per block, self vs cross-frame (CPU)](images/da3_vo_profile_attention.png)
 
-- **The backbone is 86% of the time and the heads 14%.** The camera head is negligible.
-- **One cross-frame block costs about 3× a self-attention block** (550 vs 182 ms). The projections cost the same
-  in both, because they are linear in the number of tokens. The difference is the attention matrix: one
-  3,605 × 3,605 matrix per head instead of five 721 × 721 matrices, so 5× the multiply-adds in Q·Kᵀ and in
-  attention · V. Softmax over that matrix is the largest single cost.
-- So the 4 cross-frame blocks take more time (32%) than the 8 self-attention blocks (21%). Cross-frame attention
-  grows with the square of the window size N, which is why a larger window costs more per frame on the GPU
-  (`small_10` 240 ms vs `small_5` 220 ms per VO frame) despite processing more new frames per call.
+- **On CPU, cross-frame attention is the largest cost** (32.5%). One cross-frame attention costs about 3× a
+  self-attention (629 vs 205 ms): one 3,605 × 3,605 matrix per head instead of five 721 × 721 matrices, so 5× the
+  multiply-adds, and the softmax over that matrix is the largest single step.
+- **On the GPU the MLP is the largest cost (48%).** The fused attention kernel does not write the attention matrix
+  to memory, which removes most of the softmax cost.
+- **The backbone is 86% of the time on CPU and 96.5% on the GPU.** Fewer tokens (lower resolution) would cut
+  attention and MLP together; a smaller window N cuts the cross-frame share.
 
-### GPU (TensorRT FP16, GTX 1650 Ti), 21 runs
+### How the numbers were measured
 
-TensorRT fuses many ONNX nodes into one kernel. Built with `--profilingVerbosity=detailed`, each engine layer lists
-the ONNX nodes it came from, so the same breakdown works: a fused layer is split over the components of its source
-nodes. Only 4 ms of the 1,171 ms is in layers that span more than one component (e.g. a norm fused into the next
-matmul), and 4 ms is in reformat copies with no source node.
-
-| part | component | ms | share | CPU share |
-| --- | --- | --- | --- | --- |
-| DINOv2 backbone | Patch embedding | 0.7 | 0.1% | 0.0% |
-| | Self-attention (8 blocks) | 270 | 23.1% | 21.3% |
-| | Cross-frame attention (4 blocks) | 291 | 24.8% | 32.2% |
-| | MLP (12 blocks) | 562 | **48.0%** | 30.1% |
-| | Norms, layer scale, residuals | 3 | 0.3% | 1.7% |
-| | Token reshuffle, camera token, output norms | 3 | 0.3% | 1.1% |
-| Heads | Depth head (DPT) | 37 | 3.1% | 13.6% |
-| | Camera head | 0.1 | 0.0% | 0.0% |
-| | Other (reformat copies) | 4 | 0.4% | 0.0% |
-| | **Total** | **1,171** | | |
-
-TensorRT reports one mean per layer, so there is no per-run spread; its total matches the measured GPU compute time
-(1,169 ms).
-
-Attention cost per block, by step. TensorRT runs Q·Kᵀ, softmax and attention · V as one fused MHA kernel:
-
-| step | self-attention ms / block | cross-frame ms / block |
-| --- | --- | --- |
-| QKV projection | 16.8 | 16.3 |
-| Fused Q·Kᵀ + softmax + attention · V | 11.1 | **50.3** |
-| Output projection | 5.5 | 5.4 |
-| Q/K norm, RoPE, other | 0.3 | 0.7 |
-| **Total** | **33.8** | **72.7** |
-
-- **On the GPU the MLP is the largest cost (48%), not attention.** The fused MHA kernel never writes the
-  attention matrix to memory, which removes most of the softmax cost that dominates on CPU. A cross-frame block
-  costs 2.2× a self-attention block (73 vs 34 ms), against 3× on CPU, and the fused kernel itself is 4.5× slower for
-  cross-frame attention (50 vs 11 ms), close to the 5× more multiply-adds.
-- **The depth head is cheap on the GPU** (3%, 37 ms; 14% on CPU): its convolutions run well in FP16.
-- **The backbone is 97% of the GPU time.** To make `da3_base_5` faster, shrink the backbone work: fewer tokens
-  (lower resolution) cuts MLP and attention together; a smaller window N cuts the cross-frame share.
+- **CPU**: onnxruntime expands some ops when it loads the model (softmax and GELU become several ops without a
+  module name). Those kernels are assigned to the module of the kernel that ran just before them, so every
+  millisecond is accounted for. Shares vary by at most ±1.2 percentage points across the 10 runs. Absolute times
+  drift by more than 10% between invocations on this laptop (this run: 7,751 ms; an earlier one: 6,826 ms, with
+  every component share within 0.5 points of this one), so compare shares rather than milliseconds.
+- **GPU**: TensorRT fuses many ONNX nodes into one kernel. Built with `--profilingVerbosity=detailed`, each engine
+  layer lists the ONNX nodes it came from, and a fused layer is split over the stages and components of its
+  source nodes. Only 4 ms of the 1,171 ms is in layers that span more than one component (e.g. a norm fused into
+  the next matmul), and 4 ms is in reformat copies with no source node. TensorRT reports one mean per layer, so
+  there is no per-run spread; its total matches the measured GPU compute time (1,169 ms).
 
 ## Observations
 
@@ -333,7 +375,7 @@ Attention cost per block, by step. TensorRT runs Q·Kᵀ, softmax and attention 
   path length or in degrees.
 - One camera (`front/`) of 360° rig footage, cropped to 504x280. Narrower-FOV or different scenes may rank
   differently.
-- The component breakdown covers onnxruntime on CPU and TensorRT FP16 on the GPU. Triton's ONNX Runtime GPU
+- The stage and component breakdowns cover onnxruntime on CPU and TensorRT FP16 on the GPU. Triton's ONNX Runtime GPU
   backend was not profiled; its split is likely between the two.
 - Latencies are ONNX Runtime on a GTX 1650 Ti. With TensorRT and a larger GPU the absolute numbers will change; the
   relative cost of the models should not change much.

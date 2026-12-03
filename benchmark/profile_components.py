@@ -79,6 +79,86 @@ def classify(node_name: str, block_attention: Dict[int, str]) -> str:
     return "other"
 
 
+# Pipeline stages, for deciding what can run per image (and be cached) and what needs the whole window.
+STAGES = [
+    ("per_image", "1. Per image: patch embedding + blocks before the first cross-frame block"),
+    ("cross_view", "2. Cross-view: reference-view selection + blocks from the first cross-frame block on"),
+    ("camera_head", "3. Camera head"),
+    ("depth_head", "4. Depth head (DPT)"),
+    ("other", "Other: input / output ops and copies outside the modules"),
+]
+
+
+class StageMap:
+    """Maps an ONNX node name to a pipeline stage.
+
+    Blocks before the first cross-frame block run on each frame alone; everything after it mixes frames. Ops
+    between blocks are placed by their position in the (topologically sorted) ONNX graph. The reference-view
+    selection (the ops feeding the backbone's ArgMin) scores all frames together, so it counts as cross-view.
+    """
+
+    def __init__(self, onnx_path: Path, block_attention: Dict[int, str]):
+        import onnx
+
+        graph = onnx.load(str(onnx_path), load_external_data=False).graph
+        cross_blocks = [b for b, kind in block_attention.items() if kind == "cross_attention"]
+        self.first_cross = min(cross_blocks) if cross_blocks else 10**9
+        first_cross_prefix = f"/model/backbone/blocks.{self.first_cross}/"
+        self.index = {n.name: i for i, n in enumerate(graph.node)}
+        self.cross_start = next(
+            (i for i, n in enumerate(graph.node) if n.name.startswith(first_cross_prefix)), len(graph.node)
+        )
+        producer = {o: n for n in graph.node for o in n.output}
+        self.reference_selection = set()
+        stack = [n for n in graph.node if n.op_type == "ArgMin" and n.name.startswith("/model/backbone/")]
+        while stack:
+            n = stack.pop()
+            if n.name in self.reference_selection or BLOCK_RE.match(n.name):
+                continue
+            if not n.name.startswith("/model/backbone/") or n.name.startswith("/model/backbone/patch_embed"):
+                continue
+            self.reference_selection.add(n.name)
+            stack += [producer[i] for i in n.input if i in producer]
+
+    def __call__(self, node_name: str) -> str:
+        m = BLOCK_RE.match(node_name)
+        if m:
+            return "per_image" if int(m.group(1)) < self.first_cross else "cross_view"
+        if node_name.startswith("/model/backbone/patch_embed"):
+            return "per_image"
+        if node_name.startswith("/model/backbone/"):
+            if node_name in self.reference_selection:
+                return "cross_view"
+            return "per_image" if self.index.get(node_name, self.cross_start) < self.cross_start else "cross_view"
+        if node_name.startswith("/model/head/"):
+            return "depth_head"
+        if node_name.startswith("/model/cam_dec/"):
+            return "camera_head"
+        return "other"
+
+
+def stage_rows(stage_ms: List[Dict[str, float]], stage_comp: Dict[str, Dict[str, float]], runs: int) -> List[dict]:
+    """Mean ms / share per stage (stage_ms: one dict per run) and the components inside each stage."""
+    totals = [sum(r.values()) for r in stage_ms]
+    rows = []
+    for key, label in STAGES:
+        ms = [r.get(key, 0.0) for r in stage_ms]
+        share = [100.0 * a / t for a, t in zip(ms, totals)]
+        comps = {c: v / max(1, runs) for c, v in sorted(stage_comp.get(key, {}).items(), key=lambda kv: -kv[1])}
+        rows.append(
+            {
+                "key": key,
+                "label": label,
+                "ms": float(np.mean(ms)),
+                "ms_std": float(np.std(ms)),
+                "percent": float(np.mean(share)),
+                "percent_std": float(np.std(share)),
+                "components_ms": comps,
+            }
+        )
+    return rows
+
+
 ATTENTION_STEPS = [
     ("qkv", "QKV projection"),
     ("qk_norm", "Q/K norm"),
@@ -208,6 +288,9 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
 
     blocks = attention_types(per_run[0], spec.num_frames)
     block_attention = {b: kind for b, (kind, _) in blocks.items()}
+    stage_of = StageMap(spec.onnx_path(DEFAULT_ONNX_DIR), block_attention)
+    stage_ms: List[Dict[str, float]] = []
+    stage_comp: Dict[str, Dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
 
     totals = collections.defaultdict(list)  # component -> per-run ms
     per_block = collections.defaultdict(lambda: collections.defaultdict(list))  # block -> part -> per-run ms
@@ -217,10 +300,15 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
         acc = collections.defaultdict(float)
         blk = collections.defaultdict(lambda: collections.defaultdict(float))
         stp = collections.defaultdict(lambda: collections.defaultdict(float))
+        stg = collections.defaultdict(float)
         for k in kernels:
             node = k["module_name"]
             ms = k["dur"] / 1000.0
-            acc[classify(node, block_attention)] += ms
+            comp = classify(node, block_attention)
+            acc[comp] += ms
+            stage = stage_of(node)
+            stg[stage] += ms
+            stage_comp[stage][comp] += ms
             m = BLOCK_RE.match(node)
             if m:
                 part = {"attn": "attention", "mlp": "mlp"}.get(m.group(2), "other")
@@ -238,6 +326,7 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
                 steps[kind][key].append(stp[kind].get(key, 0.0))
         kernel_sum.append(sum(acc.values()))
         model_run.append(run["dur"] / 1000.0)
+        stage_ms.append(dict(stg))
 
     total_kernel = float(np.mean(kernel_sum))
     components = []
@@ -284,6 +373,8 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
         "runs": runs,
         "warmup": warmup,
         "wall_ms_mean": float(np.mean(wall)),
+        "first_cross_block": stage_of.first_cross,
+        "stages": stage_rows(stage_ms, stage_comp, len(per_run)),
         "model_run_ms_mean": float(np.mean(model_run)),
         "kernel_ms_mean": total_kernel,
         "kernel_ms_std": float(np.std(kernel_sum)),
@@ -297,7 +388,7 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
 TRT_LAYER_RE = re.compile(r"\[ONNX Layer: ([^\]]+)\]")
 
 
-def profile_tensorrt(model: str, profile_json: str, layers_json: str) -> dict:
+def profile_tensorrt(model: str, profile_json: str, layers_json: str, onnx_path: Optional[Path] = None) -> dict:
     """Same breakdown from a TensorRT engine profile (trtexec --exportProfile / --exportLayerInfo).
 
     TensorRT fuses many ONNX nodes into one kernel; with --profilingVerbosity=detailed each engine layer lists its
@@ -330,6 +421,9 @@ def profile_tensorrt(model: str, profile_json: str, layers_json: str) -> dict:
         for b, t in tokens.items()
     }
     block_attention = {b: kind for b, (kind, _) in blocks.items()}
+    stage_of = StageMap(onnx_path or get_model_spec(model).onnx_path(DEFAULT_ONNX_DIR), block_attention)
+    stg: Dict[str, float] = collections.defaultdict(float)
+    stage_comp: Dict[str, Dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
 
     acc: Dict[str, float] = collections.defaultdict(float)
     blk: Dict[int, Dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
@@ -339,7 +433,12 @@ def profile_tensorrt(model: str, profile_json: str, layers_json: str) -> dict:
         ms, names = float(e["averageMs"]), sources[e["name"]]
         if not names:
             acc["other"] += ms
+            stg["other"] += ms
+            stage_comp["other"]["other"] += ms
             continue
+        for n in names:
+            stg[stage_of(n)] += ms / len(names)
+            stage_comp[stage_of(n)][classify(n, block_attention)] += ms / len(names)
         comps = collections.Counter(classify(n, block_attention) for n in names)
         if len(comps) > 1:
             mixed_ms += ms
@@ -400,6 +499,8 @@ def profile_tensorrt(model: str, profile_json: str, layers_json: str) -> dict:
         "kernel_ms_mean": total,
         "kernel_ms_std": 0.0,
         "mixed_component_layers_ms": mixed_ms,
+        "first_cross_block": stage_of.first_cross,
+        "stages": stage_rows([dict(stg)], stage_comp, 1),
         "components": components,
         "blocks": blocks_out,
         "attention_steps": attention_steps,
@@ -426,6 +527,13 @@ def print_table(result: dict) -> None:
         )
 
 
+def print_stages(result: dict) -> None:
+    print(f"\n{'stage':80s} {'ms':>9s} {'%':>6s}   (first cross-frame block: {result['first_cross_block']})")
+    for st in result["stages"]:
+        inner = ", ".join(f"{k} {v:.0f}" for k, v in st["components_ms"].items() if v >= 0.5)
+        print(f"{st['label']:80s} {st['ms']:9.1f} {st['percent']:6.1f}   {inner}")
+
+
 def print_attention_steps(result: dict) -> None:
     print(f"\n{'attention step':32s} {'self ms/block':>14s} {'cross ms/block':>15s}")
     self_ = result["attention_steps"]["self_attention"]
@@ -445,6 +553,7 @@ def main() -> None:
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--threads", type=int, default=0, help="onnxruntime intra-op threads (0 = default)")
     parser.add_argument("--providers", nargs="+", default=None, help="e.g. CPUExecutionProvider")
+    parser.add_argument("--onnx", type=Path, help="ONNX file the TensorRT engine was built from (default: model's)")
     parser.add_argument("--trt-profile", help="trtexec --exportProfile json: break down a TensorRT engine instead")
     parser.add_argument(
         "--trt-layers", help="trtexec --exportLayerInfo json (built with --profilingVerbosity=detailed)"
@@ -455,12 +564,13 @@ def main() -> None:
     if args.trt_profile:
         if not args.trt_layers:
             parser.error("--trt-profile needs --trt-layers")
-        result = profile_tensorrt(args.model, args.trt_profile, args.trt_layers)
+        result = profile_tensorrt(args.model, args.trt_profile, args.trt_layers, args.onnx)
     else:
         if not args.image_dir:
             parser.error("--image-dir is required for the onnxruntime profile")
         result = profile(args.model, args.image_dir, args.runs, args.warmup, args.threads, args.providers)
     print_table(result)
+    print_stages(result)
     print_attention_steps(result)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
