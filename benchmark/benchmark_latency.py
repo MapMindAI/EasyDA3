@@ -3,7 +3,7 @@
 Each model gets `--warmup` untimed calls, then `--repeats` timed calls on the same N real frames.
 Use it to compare compute cost across backends, e.g. CPU only:
 
-    python da3_vo/scripts/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
+    python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
         --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
 
 Per model it reports latency per call (N frames) and the VO cost per new frame with window overlap 1
@@ -23,8 +23,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from da3_vo.logging_utils import configure_logging, get_logger
 from da3_vo.model.backends import create_backend

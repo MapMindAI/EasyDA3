@@ -56,7 +56,7 @@ https://github.com/user-attachments/assets/f1f491ab-0dff-4e5b-be26-8ef0510b5a17
 
 Visual odometry with only the DA3 model: sequential images go through a fixed-N DA3 ONNX model
 (from the [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT) submodule) in sliding windows, chained by
-shared frames. No optical flow, no pose graph. Includes a benchmark of all DA3 variants.
+shared frames. No optical flow, no pose graph. Benchmarks of all DA3 variants are in `benchmark/`.
 
 ```
 git submodule update --init third_party/EasyTensorRT

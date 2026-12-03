@@ -1,6 +1,6 @@
 """Charts for the DA3 VO benchmark (static PNGs for docs / wiki).
 
-    python da3_vo/scripts/plot_benchmark.py \
+    python benchmark/plot_benchmark.py \
         --results output_da3_vo_benchmark/results.json output_da3_vo_benchmark_base10_cpu/results.json \
         --latency output_da3_vo_latency/gpu.json output_da3_vo_latency/cpu.json \
         --output-dir docs/images
@@ -22,8 +22,8 @@ from typing import Dict, List
 
 import numpy as np
 
-if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from da3_vo.model.specs import list_model_names
 

@@ -31,7 +31,7 @@ EasyDA3/
 ├── third_party/
 │   └── EasyTensorRT/          git submodule (git-lfs): DA3 ONNX exports, Triton server image/scripts
 │
-├── da3_vo/                    DA3-only visual odometry + model benchmark
+├── da3_vo/                    DA3-only visual odometry
 │   ├── README.md
 │   ├── __init__.py            Public API (DA3VOBase, SequentialDA3VO, backends, model specs)
 │   ├── model/                 DA3 model access
@@ -47,16 +47,18 @@ EasyDA3/
 │   │   └── trajectory_io.py   TUM trajectory writer, trajectory plots
 │   ├── scripts/               CLIs
 │   │   ├── run_vo.py          VO on one sequence with one model
-│   │   ├── benchmark.py       All models x sequences -> results.md / results.json
-│   │   ├── benchmark_latency.py  Inference time per model (e.g. CPU only), no VO
-│   │   ├── profile_components.py  Time per model part (backbone attention / MLP / heads), ORT or TensorRT
-│   │   ├── plot_benchmark.py  Charts for docs/da3_vo_benchmark.md
-│   │   └── cli_common.py      Shared CLI arguments
+│   │   └── cli_common.py      Shared CLI arguments (also used by benchmark/)
 │   ├── triton/
 │   │   ├── triton_repo.py     Writes model_repository/ with one Triton model per DA3 variant
 │   │   └── run_triton_server.sh  Starts Triton (explicit model control) on it
 │   ├── logging_utils.py       Same as da3_slam/logging_utils.py
 │   └── tests/test_vo.py       Synthetic-backend tests
+│
+├── benchmark/                 DA3 model benchmarks for da3_vo (results: docs/da3_vo_benchmark.md)
+│   ├── benchmark.py           All models x sequences through SequentialDA3VO -> results.md / results.json
+│   ├── benchmark_latency.py   Inference time per model (e.g. CPU only), no VO
+│   ├── profile_components.py  Time per model part (backbone attention / MLP / heads), ORT or TensorRT
+│   └── plot_benchmark.py      Charts for docs/da3_vo_benchmark.md
 │
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md

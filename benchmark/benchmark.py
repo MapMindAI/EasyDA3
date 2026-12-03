@@ -7,7 +7,7 @@ For each model and each sequence it runs SequentialDA3VO and records:
         window (model quality, independent of chaining),
       * trajectory metrics: ATE RMSE after Sim(3) alignment and per-step RPE of the chained trajectory.
 
-    python da3_vo/scripts/benchmark.py --backend triton --triton-url localhost:8001 \
+    python benchmark/benchmark.py --backend triton --triton-url localhost:8001 \
         --colmap-root /data/session_a --colmap-root /data/session_b --colmap-prefix front/ \
         --models all --output-dir output_da3_vo_benchmark
 
@@ -27,8 +27,8 @@ from typing import Dict, List, Optional
 import cv2
 import numpy as np
 
-if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from da3_vo.evaluation.metrics import align_trajectory, trajectory_metrics, window_metrics
 from da3_vo.evaluation.trajectory_io import plot_trajectories, save_tum_trajectory

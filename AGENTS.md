@@ -9,13 +9,14 @@ It contains no model code and no training code. The DA3 model runs remotely in T
 [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT)); this repo prepares inputs, calls Triton over gRPC,
 and does geometry on the outputs.
 
-Three independent applications:
+Three independent applications, plus the `benchmark/` scripts for `da3_vo`:
 
 | Folder | What it does | Entry point |
 | --- | --- | --- |
 | `da3_slam/` | Real-time visual odometry / mapping: optical-flow frontend + asynchronous DA3 backend + GTSAM pose graph + Open3D viewer | `python da3_slam/da3_streaming.py` |
 | `da3_mvs/` | Offline multi-view depth: DA3 with known COLMAP poses, then TSDF fusion to a mesh | `python da3_mvs/da3_client.py ...`, `python da3_mvs/fuse_rgbd_tsdf.py ...` |
-| `da3_vo/` | DA3-only VO: sliding windows of N frames through a fixed-N ONNX model, chained by shared frames; model benchmark | `python da3_vo/scripts/run_vo.py ...`, `python da3_vo/scripts/benchmark.py ...` |
+| `da3_vo/` | DA3-only VO: sliding windows of N frames through a fixed-N ONNX model, chained by shared frames | `python da3_vo/scripts/run_vo.py ...` |
+| `benchmark/` | DA3 model benchmarks for `da3_vo`: VO accuracy, latency, per-part profile, charts | `python benchmark/benchmark.py ...` |
 
 The application folders do **not** import from each other (exception: `da3_vo/evaluation/datasets.py` reuses
 `da3_mvs/colmap_loader.py` through `sys.path`). Read `docs/repo_structure.md` for a file-by-file map and
@@ -72,8 +73,9 @@ change it rather than claiming it is verified.
   pattern so a file runs both as a package member and as a script (`python da3_slam/da3_streaming.py`).
   Keep that pattern when adding imports; don't convert to one style only.
   Exception: `da3_vo` is a package with subpackages. Inside it use relative imports; its scripts
-  (`da3_vo/scripts/`, `da3_vo/triton/triton_repo.py`) import `da3_vo.*` absolutely after a `sys.path` bootstrap,
-  so both `python da3_vo/scripts/run_vo.py` and `python -m da3_vo.scripts.run_vo` work.
+  (`da3_vo/scripts/`, `da3_vo/triton/triton_repo.py`) and the root `benchmark/` scripts import `da3_vo.*`
+  absolutely after a `sys.path` bootstrap, so both `python da3_vo/scripts/run_vo.py` and
+  `python -m da3_vo.scripts.run_vo` work (same for `python benchmark/benchmark.py` / `python -m benchmark.benchmark`).
 - **Logging**: use `get_logger(__name__)` from the local `logging_utils.py`; call `configure_logging()` only in
   `__main__` blocks. No `print`.
 - **Duplicated files**: `logging_utils.py` is identical in all three folders, and each folder has its own

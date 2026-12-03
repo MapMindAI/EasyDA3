@@ -5,14 +5,14 @@ Inside the backbone, blocks either attend within each frame (self-attention, N x
 frames of the window (cross-frame / global attention, 1 x [N * (1 + P)] tokens). The attention type of each block
 is read from the runtime input shape of its Q.K^T MatMul, not assumed.
 
-    python da3_vo/scripts/profile_components.py --model da3_base_5 \
+    python benchmark/profile_components.py --model da3_base_5 \
         --image-dir /data/seq/images/front --runs 5 --output output_da3_vo_profile/da3_base_5_cpu.json
 
 A TensorRT engine profiled with trtexec can be broken down the same way (see `profile_tensorrt`):
 
     trtexec --onnx=da3_base_5_504x280.onnx --fp16 --profilingVerbosity=detailed --separateProfileRun \\
         --exportProfile=profile.json --exportLayerInfo=layers.json
-    python da3_vo/scripts/profile_components.py --model da3_base_5 --trt-profile profile.json \\
+    python benchmark/profile_components.py --model da3_base_5 --trt-profile profile.json \\
         --trt-layers layers.json --output output_da3_vo_profile/da3_base_5_trt_fp16.json
 
 Every kernel is assigned to exactly one component by its ONNX node name; time that cannot be assigned is reported
@@ -34,8 +34,8 @@ from typing import Dict, List, Optional, Tuple
 import cv2
 import numpy as np
 
-if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from da3_vo.logging_utils import configure_logging, get_logger
 from da3_vo.model.preprocess import center_crop_resize

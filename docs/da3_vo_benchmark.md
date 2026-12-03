@@ -116,7 +116,7 @@ more accurate.
 
 ## Speed: GPU vs CPU only
 
-Inference time per model with the same 5 real frames, measured with `scripts/benchmark_latency.py` (1 warm-up and
+Inference time per model with the same 5 real frames, measured with `benchmark/benchmark_latency.py` (1 warm-up and
 5 timed calls). **Per VO frame** = latency per call ÷ (N − 1): with window overlap 1, each call yields N − 1 new
 frames.
 
@@ -141,7 +141,7 @@ frames.
 
 ## Where the time goes in `da3_base_5`
 
-`scripts/profile_components.py` runs the model in onnxruntime with profiling on, or reads a TensorRT engine
+`benchmark/profile_components.py` runs the model in onnxruntime with profiling on, or reads a TensorRT engine
 profile, and assigns every kernel to one part of the network by its ONNX node name:
 
 - **DINOv2 backbone** (ViT-B, 12 blocks): patch embedding, then per block attention + MLP + norms. Blocks 0–4, 6, 8
@@ -347,20 +347,20 @@ D=/path/to/EasyGaussianSplatting/data
 SEQ="--colmap-root $D/VID_20260904_155849_009 --colmap-root $D/VID_20260904_153909 \
      --colmap-root $D/VID_20260902_113042_00_006 --colmap-root $D/DJI_20261026125945_0013_D \
      --colmap-prefix front/ --step 2 --max-frames 150 --overlap 1"
-python da3_vo/scripts/benchmark.py --models da3_small_2 da3_small_5 da3_small_10 da3_base_5 \
+python benchmark/benchmark.py --models da3_small_2 da3_small_5 da3_small_10 da3_base_5 \
   --backend triton --triton-url localhost:8101 $SEQ --output-dir output_da3_vo_benchmark
-python da3_vo/scripts/benchmark.py --models da3_base_10 --backend onnxruntime $SEQ \
+python benchmark/benchmark.py --models da3_base_10 --backend onnxruntime $SEQ \
   --warmup 1 --output-dir output_da3_vo_benchmark_base10_cpu   # 4 GB GPU: CPU only
 
 # speed: GPU (Triton) and CPU only
 IMG=$D/VID_20260902_113042_00_006/images/front
-python da3_vo/scripts/benchmark_latency.py --backend triton --triton-url localhost:8101 --image-dir $IMG \
+python benchmark/benchmark_latency.py --backend triton --triton-url localhost:8101 --image-dir $IMG \
   --output output_da3_vo_latency/gpu.json
-python da3_vo/scripts/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
+python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
   --image-dir $IMG --output output_da3_vo_latency/cpu.json
 
 # where the time goes in da3_base_5 (CPU)
-python da3_vo/scripts/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
+python benchmark/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
   --image-dir $IMG --runs 10 --warmup 2 --output output_da3_vo_profile/da3_base_5_cpu.json
 
 # where the time goes in da3_base_5 (GPU, TensorRT FP16; run trtexec inside the Triton image)
@@ -369,11 +369,11 @@ docker run --rm --gpus all -v $PWD:/repo ghcr.io/mapmindai/tritonserver_amd64:la
   --onnx=/repo/third_party/EasyTensorRT/model_repository/depthanything3_onnx/1/da3_base_5_504x280.onnx \
   --fp16 --precisionConstraints=obey --profilingVerbosity=detailed --separateProfileRun --iterations=20 \
   --exportProfile=/repo/output_da3_vo_profile/trt/profile.json --exportLayerInfo=/repo/output_da3_vo_profile/trt/layers.json
-python da3_vo/scripts/profile_components.py --model da3_base_5 --trt-profile output_da3_vo_profile/trt/profile.json \
+python benchmark/profile_components.py --model da3_base_5 --trt-profile output_da3_vo_profile/trt/profile.json \
   --trt-layers output_da3_vo_profile/trt/layers.json --output output_da3_vo_profile/da3_base_5_trt_fp16.json
 
 # charts
-python da3_vo/scripts/plot_benchmark.py \
+python benchmark/plot_benchmark.py \
   --results output_da3_vo_benchmark/results.json output_da3_vo_benchmark_base10_cpu/results.json \
   --latency output_da3_vo_latency/gpu.json output_da3_vo_latency/cpu.json \
   --latency-labels "GPU: GTX 1650 Ti, Triton ONNX Runtime" "CPU only: onnxruntime, 12 threads" \

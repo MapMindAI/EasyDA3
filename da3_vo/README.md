@@ -54,7 +54,7 @@ Output in `output_da3_vo/<sequence>_<model>/`: `trajectory.txt` (TUM: `frame tx 
 ## Benchmark all models
 
 ```bash
-python da3_vo/scripts/benchmark.py --models all --triton-url localhost:8001 \
+python benchmark/benchmark.py --models all --triton-url localhost:8001 \
   --colmap-root /data/seq_a --colmap-root /data/seq_b --colmap-prefix front/ --step 2 --max-frames 150
 ```
 
@@ -78,7 +78,7 @@ da3_vo/
 ├── model/        specs.py (DA3ModelSpec registry), backends.py (DA3Backend, Triton / onnxruntime), preprocess.py
 ├── vo/           base.py (DA3VOBase), sequential.py (SequentialDA3VO)
 ├── evaluation/   metrics.py (Sim3, ATE/RPE, in-window error), datasets.py, trajectory_io.py
-├── scripts/      run_vo.py, benchmark.py, benchmark_latency.py, profile_components.py, plot_benchmark.py, cli_common.py
+├── scripts/      run_vo.py, cli_common.py
 ├── triton/       triton_repo.py, run_triton_server.sh, model_repository/ (generated)
 └── tests/        synthetic-backend tests
 ```
@@ -89,17 +89,17 @@ Tests: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests`.
 ### Timing only
 
 ```bash
-python da3_vo/scripts/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
+python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
   --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
 ```
 
 Time per model part (DINOv2 self-attention, cross-frame attention, MLP, depth head, camera head):
 
 ```bash
-python da3_vo/scripts/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
+python benchmark/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
   --image-dir /data/seq/images/front --output output_da3_vo_profile/da3_base_5_cpu.json
 # or from a TensorRT engine profile (trtexec --profilingVerbosity=detailed --exportProfile --exportLayerInfo)
-python da3_vo/scripts/profile_components.py --trt-profile profile.json --trt-layers layers.json \
+python benchmark/profile_components.py --trt-profile profile.json --trt-layers layers.json \
   --output output_da3_vo_profile/da3_base_5_trt_fp16.json
 ```
 

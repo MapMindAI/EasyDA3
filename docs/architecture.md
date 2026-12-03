@@ -115,7 +115,7 @@ flowchart LR
   window that posed them. `finish()` runs a final window ending at the newest frame.
 - Backends: `TritonDA3Backend` (one Triton model per variant, loaded/unloaded on demand) or
   `OnnxRuntimeDA3Backend` (in-process).
-- `benchmark.py` runs every variant over COLMAP sequences and reports latency, in-window pose error (model
+- `benchmark/benchmark.py` (repo root) runs every variant over COLMAP sequences and reports latency, in-window pose error (model
   quality, scale-free) and chained-trajectory ATE/RPE.
 
 ## DA3 MVS (`da3_mvs/`)
