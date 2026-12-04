@@ -217,8 +217,7 @@ class HobotDNNDA3Backend(DA3Backend):
         outputs = self.model.forward(np.ascontiguousarray(x.reshape(self.input_shape)))
         result = {}
         for name, out in zip(self.output_names, outputs):
-            shape = tuple(out.properties.validShape)
-            result[name] = np.asarray(out.buffer, dtype=np.float32).reshape(shape)
+            result[name] = np.asarray(out.buffer, dtype=np.float32).reshape(out.properties.shape)
         return result
 
 
