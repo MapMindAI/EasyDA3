@@ -3,8 +3,8 @@
     python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
         --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
 
-Writes <output-dir>/config.yaml and runs it in the D-Robotics OpenExplorer image. The model lands in
-<output-dir>/out/<onnx stem>.bin; hb_mapper's per-layer cosine report in <output-dir>/hb_mapper_makertbin.log.
+Writes <output-dir>/config.yaml and runs it with run_hb_mapper.py in the D-Robotics OpenExplorer image; the
+model lands in <output-dir>/out/<onnx stem>.bin. See rdk/README.md for build time and memory notes.
 """
 
 from __future__ import annotations
@@ -58,7 +58,8 @@ input_parameters:
 calibration_parameters:
   cal_data_dir: '/work/calibration'
   cal_data_type: 'float32'
-  calibration_type: 'default'
+  calibration_type: 'max'
+  optimization: 'asymmetric'
 
 compiler_parameters:
   jobs: 8
@@ -83,20 +84,19 @@ def main() -> None:
 
     # the image's torch is only importable as root; hand the outputs back afterwards
     script = (
-        "hb_mapper makertbin --model-type onnx --config config.yaml; status=$?; "
+        "python3 /work/rdk/run_hb_mapper.py makertbin --model-type onnx --config config.yaml; status=$?; "
         f"chown -R {os.getuid()}:{os.getgid()} /work/output; exit $status"
     )
     command = [
         "docker", "run", "--rm",
+        "-v", f"{Path(__file__).resolve().parent}:/work/rdk:ro",
         "-v", f"{onnx_path.parent}:/work/model:ro",
         "-v", f"{calibration}:/work/calibration:ro",
         "-v", f"{output_dir}:/work/output",
         "-w", "/work/output",
         TOOLCHAIN_IMAGE, "bash", "-c", script,
     ]  # fmt: skip
-    logger.info(
-        "running hb_mapper makertbin in %s; calibration runs on the CPU and takes about an hour", TOOLCHAIN_IMAGE
-    )
+    logger.info("running hb_mapper makertbin in %s (about 5 h)", TOOLCHAIN_IMAGE)
     subprocess.run(command, check=True)
     logger.info("wrote %s", output_dir / "out" / f"{onnx_path.stem}.bin")
 

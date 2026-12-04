@@ -64,7 +64,8 @@ EasyDA3/
 │   ├── onnx_rewrite.py        Graph rewrites: opset 11, FP32, 4D input, split QKV, fixed reference view, ...
 │   ├── prepare_onnx.py        CLI: DA3 ONNX -> BPU-friendly opset-11 ONNX, checked against the original
 │   ├── prepare_calibration.py CLI: calibration windows (float32 raw) with da3_vo preprocessing
-│   └── build_bpu_model.py     CLI: makertbin YAML + hb_mapper in the toolchain image -> .bin
+│   ├── build_bpu_model.py     CLI: makertbin YAML + hb_mapper in the toolchain image -> .bin
+│   └── run_hb_mapper.py       hb_mapper without the per-node similarity report (runs in the image)
 │
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md

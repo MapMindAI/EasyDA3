@@ -55,10 +55,19 @@ python rdk/prepare_onnx.py --model da3_small_5 --reference-view 0 \
 python rdk/prepare_calibration.py --model da3_small_5 --output output_da3_rdk/calibration \
   --image-dir /data/calib_a/images/front --image-dir /data/calib_b/images/front --windows-per-dir 10
 
-# 3. compile (writes config.yaml, runs hb_mapper makertbin in docker; calibration runs on the CPU, ~1 h)
+# 3. compile (writes config.yaml, runs hb_mapper makertbin in docker): ~6 min calibration, ~4.5 h O3 compile
 python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
   --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
 ```
+
+Build notes:
+
+- Calibration uses `max` with asymmetric activations, the method hb_mapper's default search picked for
+  `da3_small_5`; the search itself took 1.5 h.
+- `run_hb_mapper.py` runs `hb_mapper` without hmct's per-node similarity report. That report keeps every
+  intermediate tensor of two models in memory and was OOM-killed at ~25 GB after the compile.
+- Nothing is cached between builds: hbdk's `--cache` is `bayes`-only (it rejects `bayes-e`), and hb_mapper only
+  reuses calibration for QAT models. Give the host swap (e.g. 32 GB) as a safety net.
 
 On the board (`hobot_dnn` is preinstalled on the RDK X5 image):
 
