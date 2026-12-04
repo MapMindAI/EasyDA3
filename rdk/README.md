@@ -69,17 +69,21 @@ Build notes:
 - Nothing is cached between builds: hbdk's `--cache` is `bayes`-only (it rejects `bayes-e`), and hb_mapper only
   reuses calibration for QAT models. Give the host swap (e.g. 32 GB) as a safety net.
 
-On the board (`hobot_dnn` is preinstalled on the RDK X5 image):
+On the board: give the BPU enough ION memory once (`sudo srpi-config` → Performance → ION memory →
+`512MB+1024MB+1024MB`, reboot; the default 136 MB cannot load `da3_small_5`), then:
 
 ```bash
+gcc -O2 -shared -fPIC rdk/bpu_infer.c -o libbpu_infer.so -ldnn     # next to the .bin
 hrt_model_exec perf --model_file da3_small_5_bpu.bin --thread_num 1 --frame_count 20
 python3 benchmark/benchmark.py --models da3_small_5 --backend rdk_bpu --bpu-dir . \
   --colmap-root data/seq_a --colmap-prefix front/ --step 2 --max-frames 150
 ```
 
-`--backend rdk_bpu` (`HobotDNNDA3Backend` in `da3_vo/model/backends.py`) feeds the N frames as `[1, 3N, H, W]`
-float32 and returns the same outputs as the ONNX backends, so `run_vo.py`, `benchmark.py` and
-`benchmark_latency.py` work unchanged on the board.
+`--backend rdk_bpu` (`RdkBpuDA3Backend` in `da3_vo/model/backends.py`) feeds the N frames as `[1, 3N, H, W]`
+float32 through libdnn (`bpu_infer.c`, via ctypes) and returns the same outputs as the ONNX backends, so
+`run_vo.py`, `benchmark.py` and `benchmark_latency.py` work unchanged on the board. Do not use `hobot_dnn`'s
+`pyeasy_dnn` (3.0.4): it copies only the first quarter of a float32 input, so frames 2..N reach the BPU as stale
+memory.
 
 ## Reference: X5 CPU only
 

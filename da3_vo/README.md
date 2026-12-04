@@ -35,7 +35,7 @@ load the variant they need and unload it when done, so only one DA3 model uses G
 
 Without Triton, `--backend onnxruntime` runs the ONNX file in-process (CUDA if `onnxruntime-gpu` is installed,
 else CPU, which is slow). On an RDK X5, `--backend rdk_bpu --bpu-dir DIR` runs `DIR/<model>_bpu.bin` compiled for its
-BPU (see [`rdk/`](../rdk/README.md)).
+BPU with `DIR/libbpu_infer.so` (see [`rdk/`](../rdk/README.md)).
 
 ## Run VO
 
