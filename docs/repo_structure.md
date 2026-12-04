@@ -60,6 +60,14 @@ EasyDA3/
 │   ├── profile_components.py  Time per stage (per image / cross-view / heads) and component, ORT or TensorRT
 │   └── plot_benchmark.py      Charts for the wiki benchmark pages
 │
+├── rdk/                       Run the da3_vo DA3 models on the RDK X5 BPU (hb_mapper, OpenExplorer docker)
+│   ├── onnx_rewrite.py        Graph rewrites: opset 11, FP32, 4D input, split QKV, fixed reference view, ...
+│   ├── prepare_onnx.py        CLI: DA3 ONNX -> BPU-friendly opset-11 ONNX, checked against the original
+│   ├── prepare_calibration.py CLI: calibration windows (float32 raw) with da3_vo preprocessing
+│   ├── build_bpu_model.py     CLI: makertbin YAML + hb_mapper in the toolchain image -> .bin
+│   ├── run_hb_mapper.py       hb_mapper without the per-node similarity report (runs in the image)
+│   └── bpu_infer.c            libdnn float32 inference for the rdk_bpu backend (ctypes; build on the board)
+│
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md
     ├── da3_client.py          Triton client with pose inputs + CLI over a full COLMAP model
@@ -96,4 +104,4 @@ EasyDA3/
 ## Ignored / generated paths
 
 From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `output_da3_vo/`,
-`output_da3_vo_benchmark/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.
+`output_da3_vo_benchmark/`, `output_da3_rdk/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.

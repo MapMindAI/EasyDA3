@@ -18,7 +18,10 @@ from da3_vo.model.specs import DA3ModelSpec
 
 def add_backend_args(parser: argparse.ArgumentParser) -> None:
     group = parser.add_argument_group("backend")
-    group.add_argument("--backend", choices=["triton", "onnxruntime"], default="triton")
+    group.add_argument("--backend", choices=["triton", "onnxruntime", "rdk_bpu"], default="triton")
+    group.add_argument(
+        "--bpu-dir", default=None, help="Directory with the compiled <model>_bpu.bin files (rdk_bpu backend)"
+    )
     group.add_argument("--triton-url", default="localhost:8001", help="Triton gRPC address")
     group.add_argument(
         "--no-triton-load",
@@ -27,12 +30,22 @@ def add_backend_args(parser: argparse.ArgumentParser) -> None:
     )
     group.add_argument("--onnx-dir", default=None, help="Directory with the DA3 .onnx files (onnxruntime backend)")
     group.add_argument("--ort-threads", type=int, default=0, help="onnxruntime intra-op threads (0 = default)")
+    group.add_argument(
+        "--ort-providers",
+        nargs="+",
+        default=None,
+        help="onnxruntime providers, e.g. CPUExecutionProvider (default: CUDA if available, else CPU)",
+    )
 
 
 def make_backend(args: argparse.Namespace, spec: DA3ModelSpec) -> DA3Backend:
     if args.backend == "triton":
         return create_backend("triton", spec, triton_url=args.triton_url, manage_model=not args.no_triton_load)
-    kwargs = {"intra_op_num_threads": args.ort_threads}
+    if args.backend == "rdk_bpu":
+        if not args.bpu_dir:
+            raise ValueError("--backend rdk_bpu needs --bpu-dir")
+        return create_backend("rdk_bpu", spec, bpu_dir=args.bpu_dir)
+    kwargs = {"intra_op_num_threads": args.ort_threads, "providers": args.ort_providers}
     if args.onnx_dir:
         kwargs["onnx_dir"] = args.onnx_dir
     return create_backend("onnxruntime", spec, **kwargs)

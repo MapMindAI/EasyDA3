@@ -2,8 +2,9 @@
 
 - OnnxRuntimeDA3Backend: runs the ONNX file in-process with onnxruntime (CPU or CUDA provider).
 - TritonDA3Backend: calls a Triton server that serves the same ONNX files (see triton/run_triton_server.sh).
+- RdkBpuDA3Backend: runs the model compiled for the RDK X5 BPU (see rdk/).
 
-Both return a DA3Prediction at model resolution.
+All return a DA3Prediction at model resolution.
 """
 
 from __future__ import annotations
@@ -67,7 +68,7 @@ class DA3Backend(ABC):
         if len(frames) != self.num_frames:
             raise ValueError(f"{self.spec.name} needs {self.num_frames} frames, got {len(frames)}")
 
-        x = np.stack(frames, axis=0)[None].astype(np.float32)
+        x = np.stack(frames, axis=0)[None].astype(np.float32, copy=False)
         expected = (1, self.num_frames, 3, self.spec.input_height, self.spec.input_width)
         if x.shape != expected:
             raise ValueError(f"Input shape {x.shape} does not match model input {expected}")
@@ -188,10 +189,82 @@ class TritonDA3Backend(DA3Backend):
                 logger.warning("Failed to unload %s: %s", self.model_name, exc)
 
 
+class RdkBpuDA3Backend(DA3Backend):
+    """Runs a DA3 model compiled for the D-Robotics RDK X5 BPU (`.bin` from `hb_mapper makertbin`).
+
+    Only works on the board. Calls libdnn through `libbpu_infer.so` (build it from `rdk/bpu_infer.c` into
+    `bpu_dir`); hobot_dnn's pyeasy_dnn corrupts float32 inputs. The compiled model takes the N frames stacked on the
+    channel axis, [1, 3N, H, W] float32 (see `rdk/`), and returns the same four outputs as the ONNX model.
+    """
+
+    def __init__(self, spec: DA3ModelSpec, bpu_dir: str | Path):
+        super().__init__(spec)
+        import ctypes
+
+        path = spec.bpu_path(bpu_dir)
+        if not path.is_file():
+            raise FileNotFoundError(f"BPU model not found: {path}")
+        library_path = Path(bpu_dir).resolve() / "libbpu_infer.so"
+        if not library_path.is_file():
+            raise FileNotFoundError(
+                f"{library_path} not found: gcc -O2 -shared -fPIC rdk/bpu_infer.c -o {library_path} -ldnn"
+            )
+        self.library = ctypes.CDLL(str(library_path))
+        handle, index, pointer = ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p
+        self.library.bpu_load.restype = handle
+        self.library.bpu_input_count.argtypes = [handle]
+        self.library.bpu_output_count.argtypes = [handle]
+        self.library.bpu_output_name.argtypes = [handle, index]
+        self.library.bpu_output_name.restype = ctypes.c_char_p
+        self.library.bpu_input_shape.argtypes = [handle, index, pointer]
+        self.library.bpu_output_shape.argtypes = [handle, index, pointer]
+        self.library.bpu_infer.argtypes = [handle, pointer, pointer]
+        self.library.bpu_release.argtypes = [handle]
+        self.model = self.library.bpu_load(str(path).encode())
+        if not self.model:
+            raise RuntimeError(f"libdnn could not load {path} (only float32 input/output models are supported)")
+
+        def shape(function, index):
+            dims = (ctypes.c_int * 8)()
+            return tuple(dims[: function(self.model, index, dims)])
+
+        if self.library.bpu_input_count(self.model) != 1:
+            raise ValueError(f"{path.name} must have one input")
+        self.input_shape = shape(self.library.bpu_input_shape, 0)
+        expected = (1, 3 * spec.num_frames, spec.input_height, spec.input_width)
+        if self.input_shape != expected:
+            raise ValueError(f"{path.name} has input {self.input_shape}, expected {expected} for {spec.name}")
+        count = self.library.bpu_output_count(self.model)
+        self.output_names = [self.library.bpu_output_name(self.model, i).decode() for i in range(count)]
+        self.output_shapes = [shape(self.library.bpu_output_shape, i) for i in range(count)]
+        missing = set(OUTPUT_NAMES) - set(self.output_names)
+        if missing:
+            raise ValueError(f"{path.name} lacks outputs {sorted(missing)} (has {self.output_names})")
+        logger.info("Loaded BPU model %s", path.name)
+
+    def _infer_raw(self, x: np.ndarray) -> Dict[str, np.ndarray]:
+        import ctypes
+
+        x = np.ascontiguousarray(x.reshape(self.input_shape), dtype=np.float32)
+        outputs = [np.empty(shape, np.float32) for shape in self.output_shapes]
+        input_pointers = (ctypes.c_void_p * 1)(x.ctypes.data)
+        output_pointers = (ctypes.c_void_p * len(outputs))(*[o.ctypes.data for o in outputs])
+        status = self.library.bpu_infer(self.model, input_pointers, output_pointers)
+        if status:
+            raise RuntimeError(f"BPU inference failed with status {status}")
+        return dict(zip(self.output_names, outputs))
+
+    def __del__(self):
+        if getattr(self, "model", None):
+            self.library.bpu_release(self.model)
+
+
 def create_backend(kind: str, spec: DA3ModelSpec, **kwargs) -> DA3Backend:
     kind = kind.lower()
     if kind in ("onnx", "onnxruntime", "ort"):
         return OnnxRuntimeDA3Backend(spec, **kwargs)
     if kind == "triton":
         return TritonDA3Backend(spec, **kwargs)
-    raise ValueError(f"Unknown backend '{kind}'. Expected 'onnxruntime' or 'triton'.")
+    if kind == "rdk_bpu":
+        return RdkBpuDA3Backend(spec, **kwargs)
+    raise ValueError(f"Unknown backend '{kind}'. Expected 'onnxruntime', 'triton' or 'rdk_bpu'.")

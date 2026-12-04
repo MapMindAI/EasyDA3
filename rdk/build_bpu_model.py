@@ -1,0 +1,105 @@
+"""Compile a prepared DA3 ONNX (prepare_onnx.py) into an RDK X5 BPU model with hb_mapper makertbin.
+
+    python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
+        --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
+
+Writes <output-dir>/config.yaml and runs it with run_hb_mapper.py in the D-Robotics OpenExplorer image; the
+model lands in <output-dir>/out/<onnx stem>.bin. See rdk/README.md for build time and memory notes.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):  # allow `python rdk/build_bpu_model.py`
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from da3_vo.logging_utils import configure_logging, get_logger
+
+logger = get_logger(__name__)
+
+TOOLCHAIN_IMAGE = "openexplorer/ai_toolchain_ubuntu_20_x5_cpu:v1.2.8"
+
+
+def make_config(onnx_path: Path) -> str:
+    import onnx
+
+    model = onnx.load(str(onnx_path), load_external_data=False)
+    model_input = model.graph.input[0]
+    shape = "x".join(str(d.dim_value) for d in model_input.type.tensor_type.shape.dim)
+    # hb_mapper keeps Softmax on the CPU unless node_info moves it
+    softmaxes = ",\n".join(
+        f"    \"{node.name}\": {{'ON': 'BPU', 'InputType': 'int16', 'OutputType': 'int16'}}"
+        for node in model.graph.node
+        if node.op_type == "Softmax"
+    )
+    return f"""model_parameters:
+  onnx_model: '/work/model/{onnx_path.name}'
+  march: 'bayes-e'
+  working_dir: 'out'
+  output_model_file_prefix: '{onnx_path.stem}'
+  node_info: {{
+{softmaxes}
+  }}
+
+input_parameters:
+  input_name: '{model_input.name}'
+  input_type_rt: 'featuremap'
+  input_type_train: 'featuremap'
+  input_layout_train: 'NCHW'
+  input_layout_rt: 'NCHW'
+  input_shape: '{shape}'
+  norm_type: 'no_preprocess'
+
+calibration_parameters:
+  cal_data_dir: '/work/calibration'
+  cal_data_type: 'float32'
+  calibration_type: 'max'
+  optimization: 'asymmetric'
+
+compiler_parameters:
+  jobs: 8
+  compile_mode: 'latency'
+  optimize_level: 'O3'
+"""
+
+
+def main() -> None:
+    configure_logging()
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--onnx", required=True, help="output of prepare_onnx.py")
+    parser.add_argument("--calibration", required=True, help="output of prepare_calibration.py")
+    parser.add_argument("--output-dir", required=True)
+    args = parser.parse_args()
+
+    onnx_path = Path(args.onnx).resolve()
+    calibration = Path(args.calibration).resolve()
+    output_dir = Path(args.output_dir).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "config.yaml").write_text(make_config(onnx_path))
+
+    # the image's torch is only importable as root; hand the outputs back afterwards
+    script = (
+        "python3 /work/rdk/run_hb_mapper.py makertbin --model-type onnx --config config.yaml; status=$?; "
+        f"chown -R {os.getuid()}:{os.getgid()} /work/output; exit $status"
+    )
+    command = [
+        "docker", "run", "--rm",
+        "-v", f"{Path(__file__).resolve().parent}:/work/rdk:ro",
+        "-v", f"{onnx_path.parent}:/work/model:ro",
+        "-v", f"{calibration}:/work/calibration:ro",
+        "-v", f"{output_dir}:/work/output",
+        "-w", "/work/output",
+        TOOLCHAIN_IMAGE, "bash", "-c", script,
+    ]  # fmt: skip
+    logger.info("running hb_mapper makertbin in %s (about 5 h)", TOOLCHAIN_IMAGE)
+    subprocess.run(command, check=True)
+    logger.info("wrote %s", output_dir / "out" / f"{onnx_path.stem}.bin")
+
+
+if __name__ == "__main__":
+    main()

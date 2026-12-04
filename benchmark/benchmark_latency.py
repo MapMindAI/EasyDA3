@@ -27,10 +27,9 @@ if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from da3_vo.logging_utils import configure_logging, get_logger
-from da3_vo.model.backends import create_backend
 from da3_vo.model.preprocess import center_crop_resize
 from da3_vo.model.specs import get_model_spec, list_model_names
-from da3_vo.scripts.cli_common import add_backend_args
+from da3_vo.scripts.cli_common import add_backend_args, make_backend
 
 logger = get_logger(__name__)
 
@@ -53,12 +52,6 @@ def main() -> None:
     parser.add_argument("--image-dir", required=True, help="Folder with at least 10 sequential images")
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument(
-        "--ort-providers",
-        nargs="+",
-        default=None,
-        help="onnxruntime providers, e.g. CPUExecutionProvider (default: CUDA if available, else CPU)",
-    )
     parser.add_argument("--output", default="output_da3_vo_latency/latency.json")
     add_backend_args(parser)
     args = parser.parse_args()
@@ -74,15 +67,7 @@ def main() -> None:
             frames = [
                 center_crop_resize(img, spec.input_width, spec.input_height)[0] for img in images[: spec.num_frames]
             ]
-            if args.backend == "onnxruntime":
-                kwargs = {"intra_op_num_threads": args.ort_threads, "providers": args.ort_providers}
-                if args.onnx_dir:
-                    kwargs["onnx_dir"] = args.onnx_dir
-                backend = create_backend("onnxruntime", spec, **kwargs)
-            else:
-                backend = create_backend(
-                    "triton", spec, triton_url=args.triton_url, manage_model=not args.no_triton_load
-                )
+            backend = make_backend(args, spec)
 
             with backend:
                 for _ in range(args.warmup):
