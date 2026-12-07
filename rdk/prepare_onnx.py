@@ -48,6 +48,7 @@ def prepare(model, reference_view: int):
     counts["FP16 casts"] = onnx_rewrite.to_fp32(model)
     counts["LayerNorm"] = onnx_rewrite.decompose_layernorm(model)
     counts["GELU"] = onnx_rewrite.decompose_gelu(model)
+    counts["attention splits"] = onnx_rewrite.split_attention_probabilities(model)
     logger.info("rewrites: %s", counts)
     unmatched = [name for name, count in counts.items() if count == 0]
     if unmatched:

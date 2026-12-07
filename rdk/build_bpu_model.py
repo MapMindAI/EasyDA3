@@ -23,6 +23,19 @@ from da3_vo.logging_utils import configure_logging, get_logger
 logger = get_logger(__name__)
 
 TOOLCHAIN_IMAGE = "openexplorer/ai_toolchain_ubuntu_20_x5_cpu:v1.2.8"
+# Nodes run in int16 on the BPU (the rest is int8). Softmax would otherwise run on the CPU; int8 LayerNorm, residual
+# adds, layer scales, GELU and attention scaling broke poses, focal and depth (see rdk/README.md).
+INT16_NAME_PARTS = (
+    "LayerNormalization_",
+    "/Add",
+    "/ls1/Mul",
+    "/ls2/Mul",
+    "/mlp/act/Gelu_",
+    "/attn/Mul",
+    "/attn/MatMul_1_clip",
+    "/attn/MatMul_1_sub",
+    "/attn/MatMul_1_scale",
+)
 
 
 def make_config(onnx_path: Path) -> str:
@@ -31,11 +44,15 @@ def make_config(onnx_path: Path) -> str:
     model = onnx.load(str(onnx_path), load_external_data=False)
     model_input = model.graph.input[0]
     shape = "x".join(str(d.dim_value) for d in model_input.type.tensor_type.shape.dim)
-    # hb_mapper keeps Softmax on the CPU unless node_info moves it
-    softmaxes = ",\n".join(
-        f"    \"{node.name}\": {{'ON': 'BPU', 'InputType': 'int16', 'OutputType': 'int16'}}"
-        for node in model.graph.node
-        if node.op_type == "Softmax"
+    node_types = {}
+    for node in model.graph.node:
+        if node.op_type == "Softmax" or any(part in node.name for part in INT16_NAME_PARTS):
+            node_types[node.name] = "int16"
+        if node.name.endswith("/attn/MatMul_1_scale"):  # the small attention probabilities enter the MatMul as int8
+            node_types[node.name] = "int8"
+    int16_nodes = ",\n".join(
+        f"    \"{name}\": {{'ON': 'BPU', 'InputType': 'int16', 'OutputType': '{output_type}'}}"
+        for name, output_type in node_types.items()
     )
     return f"""model_parameters:
   onnx_model: '/work/model/{onnx_path.name}'
@@ -43,7 +60,7 @@ def make_config(onnx_path: Path) -> str:
   working_dir: 'out'
   output_model_file_prefix: '{onnx_path.stem}'
   node_info: {{
-{softmaxes}
+{int16_nodes}
   }}
 
 input_parameters:

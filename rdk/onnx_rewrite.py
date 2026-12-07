@@ -156,6 +156,47 @@ def neg_to_mul(model: onnx.ModelProto) -> int:
     return count
 
 
+ATTENTION_SPLIT = 1 / 128
+
+
+def split_attention_probabilities(model: onnx.ModelProto) -> int:
+    """softmax(QK^T) @ V ==> (min(P, c) / c) @ V * c + (P - min(P, c)) @ V, with c = ATTENTION_SPLIT.
+
+    The X5 MatMul only takes int8, so P is requantized from int16 to a 1/255 step and the many small attention
+    probabilities (~1/721 per frame, ~1/3605 across frames) round to zero. Rescaling the small part gives it its own
+    int8 range (step c/255). Needs the Clip and Sub in int16 (build_bpu_model.py), else Clip reuses P's int8 range.
+    """
+    graph = _Graph(model)
+    count = 0
+    for node in list(graph.graph.node):
+        if node.op_type != "MatMul" or not node.name.endswith("/attn/MatMul_1"):
+            continue
+        probabilities, values = node.input
+        zero = graph.constant("bpu_attention_zero", np.asarray(0.0, np.float32))
+        cap = graph.constant("bpu_attention_cap", np.asarray(ATTENTION_SPLIT, np.float32))
+        inverse_cap = graph.constant("bpu_attention_inverse_cap", np.asarray(1 / ATTENTION_SPLIT, np.float32))
+        name = node.name
+        graph.replace(
+            node,
+            [
+                helper.make_node("Clip", [probabilities, zero, cap], [name + "_small"], name=name + "_clip"),
+                helper.make_node("Sub", [probabilities, name + "_small"], [name + "_large"], name=name + "_sub"),
+                helper.make_node("Mul", [name + "_small", inverse_cap], [name + "_small_scaled"], name=name + "_scale"),
+                helper.make_node(
+                    "MatMul", [name + "_small_scaled", values], [name + "_small_out"], name=name + "_small"
+                ),
+                helper.make_node("Mul", [name + "_small_out", cap], [name + "_small_unscaled"], name=name + "_unscale"),
+                helper.make_node("MatMul", [name + "_large", values], [name + "_large_out"], name=name + "_large"),
+                helper.make_node(
+                    "Add", [name + "_small_unscaled", name + "_large_out"], list(node.output), name=name + "_sum"
+                ),
+            ],
+        )
+        count += 1
+    graph.commit()
+    return count
+
+
 def input_to_4d(model: onnx.ModelProto) -> None:
     """Input [1, N, 3, H, W] ==> [1, 3N, H, W] + Reshape; hb_mapper needs a 4D NCHW input with batch 1."""
     graph = _Graph(model)

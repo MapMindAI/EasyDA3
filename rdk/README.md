@@ -5,9 +5,8 @@ the official D-Robotics PTQ flow: OpenExplorer docker image + `hb_mapper makertb
 ([toolchain docs](https://d-robotics.github.io/rdk_doc/en/Advanced_development/toolchain_development/intermediate/ptq_process),
 and the ViT samples in [rdk_model_zoo `rdk_x5`](https://github.com/D-Robotics/rdk_model_zoo/tree/rdk_x5/samples/vision)).
 
-Status: **work in progress.** Graph rewrites, calibration data and build config are done and verified up to
-`hb_mapper checker`. The first `makertbin` build, on-board latency and quantized accuracy are not measured yet.
-Start with `da3_small_5`.
+Status: `da3_small_5` runs on the BPU at **4.4 s per call (1.1 s per VO frame)**, 3.8× faster than the board's
+CPU, with VO accuracy close to FP32 (table below). Results: [wiki](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-RDK-X5-BPU).
 
 ## Why the ONNX needs rewriting
 
@@ -23,6 +22,7 @@ The EasyTensorRT DA3 exports do not compile as they are:
 | reference-view selection after block 2: `ArgMin`, INT64 `Where`/`ScatterND`/`ScatterElements` (rejected) | **fix the reference view** to a constant frame; the reordering folds away | no, see below |
 | leftover identity frame permutation (`Flatten` to 276,864 wide, CPU) and camera-token `ScatterND` | `Reshape` only; `Concat(token, x[:, :, 1:])` | yes |
 | `Softmax` defaults to the CPU | forced onto the BPU in int16 via `node_info` in the build config | quantization |
+| attention `softmax(QKᵀ) @ V`: the X5 MatMul takes int8 only, so most probabilities round to 0 | split P into `min(P, 1/128)` (rescaled to [0, 1]) and the rest, two int8 MatMuls | yes (in float) |
 
 With these, `hb_mapper checker` puts 1,095 ops of `da3_small_5` on the BPU and 28 on the CPU (12 softmaxes before
 `node_info`, the camera head's quaternion-to-matrix `ScatterND`s, a few reshapes).
@@ -84,6 +84,25 @@ float32 through libdnn (`bpu_infer.c`, via ctypes) and returns the same outputs 
 `run_vo.py`, `benchmark.py` and `benchmark_latency.py` work unchanged on the board. Do not use `hobot_dnn`'s
 `pyeasy_dnn` (3.0.4): it copies only the first quarter of a float32 input, so frames 2..N reach the BPU as stale
 memory.
+
+## Quantization
+
+int8 everywhere (hb_mapper's default) broke depth, focal and poses. The build config (`INT16_NAME_PARTS` in
+`build_bpu_model.py`) keeps LayerNorm, residual adds, layer scales, GELU, attention scaling and the attention split
+in int16; the attention MatMuls stay int8 (no int16 MatMul on X5). Calibration must cover the camera domain: a
+drone-only set gave 20°+ rotation errors on phone footage.
+
+Board VO, 4 COLMAP sequences, every 2nd frame up to 150, overlap 1; FP32 is the same rewritten ONNX in onnxruntime:
+
+| sequence | win rot err deg FP32 / BPU | win t-dir err deg FP32 / BPU | ATE % FP32 / BPU |
+| --- | --- | --- | --- |
+| DJI_20261026125945_0013_D | 0.30 / 0.54 | 4.14 / 6.54 | 5.39 / 2.63 |
+| VID_20260902_113042_00_006 | 0.64 / 1.72 | 2.76 / 4.07 | 1.93 / 2.16 |
+| VID_20260904_153909 | 0.74 / 1.44 | 10.17 / 11.35 | 6.15 / 6.29 |
+| VID_20260904_155849_009 | 1.78 / 3.06 | 8.70 / 9.20 | 5.27 / 5.68 |
+
+Calibration: 42 windows from other recordings plus the back/left views of the last two sequences (their front
+views are evaluated). int16 costs 26%: 3.52 s per call all-int8, 4.43 s with this config.
 
 ## Reference: X5 CPU only
 
