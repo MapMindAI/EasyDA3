@@ -19,6 +19,7 @@ if __package__ in (None, ""):  # allow `python rdk/build_bpu_model.py`
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from da3_vo.logging_utils import configure_logging, get_logger
+from rdk.onnx_rewrite import ATTENTION_MATMUL, ATTENTION_SPLIT_OUTPUT_TYPES
 
 logger = get_logger(__name__)
 
@@ -32,9 +33,6 @@ INT16_NAME_PARTS = (
     "/ls2/Mul",
     "/mlp/act/Gelu_",
     "/attn/Mul",
-    "/attn/MatMul_1_clip",
-    "/attn/MatMul_1_sub",
-    "/attn/MatMul_1_scale",
 )
 
 
@@ -44,15 +42,16 @@ def make_config(onnx_path: Path) -> str:
     model = onnx.load(str(onnx_path), load_external_data=False)
     model_input = model.graph.input[0]
     shape = "x".join(str(d.dim_value) for d in model_input.type.tensor_type.shape.dim)
-    node_types = {}
+    output_types = {}
     for node in model.graph.node:
-        if node.op_type == "Softmax" or any(part in node.name for part in INT16_NAME_PARTS):
-            node_types[node.name] = "int16"
-        if node.name.endswith("/attn/MatMul_1_scale"):  # the small attention probabilities enter the MatMul as int8
-            node_types[node.name] = "int8"
+        split_suffix = node.name.rpartition(ATTENTION_MATMUL)[2]
+        if split_suffix in ATTENTION_SPLIT_OUTPUT_TYPES:
+            output_types[node.name] = ATTENTION_SPLIT_OUTPUT_TYPES[split_suffix]
+        elif node.op_type == "Softmax" or any(part in node.name for part in INT16_NAME_PARTS):
+            output_types[node.name] = "int16"
     int16_nodes = ",\n".join(
         f"    \"{name}\": {{'ON': 'BPU', 'InputType': 'int16', 'OutputType': '{output_type}'}}"
-        for name, output_type in node_types.items()
+        for name, output_type in output_types.items()
     )
     return f"""model_parameters:
   onnx_model: '/work/model/{onnx_path.name}'

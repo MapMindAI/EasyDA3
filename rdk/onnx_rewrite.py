@@ -157,6 +157,9 @@ def neg_to_mul(model: onnx.ModelProto) -> int:
 
 
 ATTENTION_SPLIT = 1 / 128
+ATTENTION_MATMUL = "/attn/MatMul_1"
+# BPU output type of the split nodes that must not run int8, by name suffix (read by build_bpu_model.py).
+ATTENTION_SPLIT_OUTPUT_TYPES = {"_clip": "int16", "_sub": "int16", "_scale": "int8"}
 
 
 def split_attention_probabilities(model: onnx.ModelProto) -> int:
@@ -167,14 +170,14 @@ def split_attention_probabilities(model: onnx.ModelProto) -> int:
     int8 range (step c/255). Needs the Clip and Sub in int16 (build_bpu_model.py), else Clip reuses P's int8 range.
     """
     graph = _Graph(model)
+    zero = graph.constant("bpu_attention_zero", np.asarray(0.0, np.float32))
+    cap = graph.constant("bpu_attention_cap", np.asarray(ATTENTION_SPLIT, np.float32))
+    inverse_cap = graph.constant("bpu_attention_inverse_cap", np.asarray(1 / ATTENTION_SPLIT, np.float32))
     count = 0
     for node in list(graph.graph.node):
-        if node.op_type != "MatMul" or not node.name.endswith("/attn/MatMul_1"):
+        if node.op_type != "MatMul" or not node.name.endswith(ATTENTION_MATMUL):
             continue
         probabilities, values = node.input
-        zero = graph.constant("bpu_attention_zero", np.asarray(0.0, np.float32))
-        cap = graph.constant("bpu_attention_cap", np.asarray(ATTENTION_SPLIT, np.float32))
-        inverse_cap = graph.constant("bpu_attention_inverse_cap", np.asarray(1 / ATTENTION_SPLIT, np.float32))
         name = node.name
         graph.replace(
             node,
