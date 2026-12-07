@@ -1,15 +1,49 @@
 # AGENTS.md
 
-Guidance for AI coding agents (and humans) working in this repository.
+Mandatory rules for AI coding agents (and humans) contributing to this repo. Direct user instructions win; flag
+the conflict when they do.
+
+## Rules
+
+1. **Read the docs before starting a task**: this file, then the relevant README and `docs/` page (see
+   [Docs map](#docs-map)).
+2. **Update the docs after changing code**: the matching README, `docs/`, and this file when a folder, entry
+   point, CLI flag, default, or convention changes.
+3. **Run the simplify skill before opening a PR.** Once the diff is functionally complete, run `/simplify`. Apply
+   the legitimate findings; note false positives in the PR summary.
+4. **Keep prose and comments concise.**
+   - Docs: tight prose. One sentence beats two. Cut hedges, narration, and sentences that restate a heading.
+   - Code comments: only when a reader can't derive the why from the identifiers and structure. No comments that
+     restate the code, narrate the task, or reference the PR or a caller. One short line, not a paragraph.
+5. **Destructive-action discipline.** No force-push, `git reset --hard`, branch deletion or `--no-verify` without
+   explicit user confirmation in the session. In addition:
+   - The DA3 `*.onnx` files live in the `third_party/EasyTensorRT` submodule (git-lfs). Don't modify or re-add
+     them here; write derived models to a git-ignored `output_*` folder.
+   - Never commit or overwrite anything under `data/` or the `output_*` folders unless the user asks: they hold
+     local datasets and results, not repo content.
+6. **Scope discipline.**
+   - Keep a change within one application folder unless asked otherwise. Broad reshuffles ship as their own PR;
+     a drive-by in files you already touch is fine.
+   - No backwards-compatibility shims or feature flags for hypothetical callers. Change every call site in the
+     same PR.
+   - Hoist duplicated logic into a shared helper in the same PR when the lift is small and stays within the files
+     you touch plus one new helper file. The per-folder `logging_utils.py` / `da3_client.py` copies are
+     intentional (see [Code conventions](#code-conventions)).
+7. **Prefer the simplest design that solves the concrete problem.** No abstraction layers, knobs, extension
+   points or pluggable backends "in case we need them later". Drop the "this also lets us…" bullet from designs
+   and reviews.
+8. **Name things fully; avoid abbreviations** in modules, directories, classes, functions, fields and variables.
+   Keep only standard short forms (`src`, `docs`, `id`, unit suffixes like `_ms`, `json`, `url`) and established
+   domain terms (`c2w` / `w2c`, `K`, `ATE`, `RPE`, `TSDF`, `onnx`, `bpu`, `rdk`). When in doubt, spell it out.
 
 ## What this repo is
 
-EasyDA3 is a set of Python **clients** for DepthAnything3 (DA3) served by a Triton Inference Server.
-It contains no model code and no training code. The DA3 model runs remotely in Triton (built and served by
-[EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT)); this repo prepares inputs, calls Triton over gRPC,
-and does geometry on the outputs.
+EasyDA3 is a set of Python **clients** for DepthAnything3 (DA3). It contains no model code and no training code.
+DA3 runs in a Triton Inference Server (built and served by [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT)),
+in-process with onnxruntime, or on the RDK X5 BPU; this repo prepares inputs, runs the model, and does geometry on
+the outputs.
 
-Three independent applications, plus the `benchmark/` scripts for `da3_vo`:
+Three independent applications, plus the `benchmark/` and `rdk/` scripts for `da3_vo`:
 
 | Folder | What it does | Entry point |
 | --- | --- | --- |
@@ -17,6 +51,7 @@ Three independent applications, plus the `benchmark/` scripts for `da3_vo`:
 | `da3_mvs/` | Offline multi-view depth: DA3 with known COLMAP poses, then TSDF fusion to a mesh | `python da3_mvs/da3_client.py ...`, `python da3_mvs/fuse_rgbd_tsdf.py ...` |
 | `da3_vo/` | DA3-only VO: sliding windows of N frames through a fixed-N ONNX model, chained by shared frames | `python da3_vo/scripts/run_vo.py ...` |
 | `benchmark/` | DA3 model benchmarks for `da3_vo`: VO accuracy, latency, per-part profile, charts | `python benchmark/benchmark.py ...` |
+| `rdk/` | Compile the `da3_vo` DA3 models for the RDK X5 BPU (ONNX rewrites, calibration, `hb_mapper` in docker) | `python rdk/prepare_onnx.py ...` |
 
 The application folders do **not** import from each other (exception: `da3_vo/evaluation/datasets.py` reuses
 `da3_mvs/colmap_loader.py` through `sys.path`). Read `docs/repo_structure.md` for a file-by-file map and
@@ -73,7 +108,7 @@ change it rather than claiming it is verified.
   pattern so a file runs both as a package member and as a script (`python da3_slam/da3_streaming.py`).
   Keep that pattern when adding imports; don't convert to one style only.
   Exception: `da3_vo` is a package with subpackages. Inside it use relative imports; its scripts
-  (`da3_vo/scripts/`, `da3_vo/triton/triton_repo.py`) and the root `benchmark/` scripts import `da3_vo.*`
+  (`da3_vo/scripts/`, `da3_vo/triton/triton_repo.py`) and the root `benchmark/` and `rdk/` scripts import `da3_vo.*`
   absolutely after a `sys.path` bootstrap, so both `python da3_vo/scripts/run_vo.py` and
   `python -m da3_vo.scripts.run_vo` work (same for `python benchmark/benchmark.py` / `python -m benchmark.benchmark`).
 - **Logging**: use `get_logger(__name__)` from the local `logging_utils.py`; call `configure_logging()` only in
@@ -101,7 +136,6 @@ change it rather than claiming it is verified.
 
 ## Making changes
 
-- Keep changes scoped to one application folder unless asked otherwise.
 - New DA3-only VO variants: subclass `DA3VOBase` (`da3_vo/vo/base.py`; example: `da3_vo/vo/sequential.py`) and implement `next_window_frame_ids`
   and `align_window`; test with the fake backend in `da3_vo/tests/test_vo.py`.
 - New SLAM pipeline variants: subclass `DA3StreamingMappingPipeline` and override `_should_run_da3` /
@@ -109,7 +143,6 @@ change it rather than claiming it is verified.
   factory in `da3_streaming.py`.
 - If you change on-disk output (`streaming/storage.py`), update `docs/data_formats.md`, and check
   `open3d_tsdf.py` and `visualizer.py`, which read those files back.
-- If you change CLI flags or defaults, update the matching README and `docs/`.
 - Hard-coded demo paths (`data/...`) in `__main__` blocks are intentional demo code; don't "fix" them unless
   asked.
 
@@ -117,6 +150,7 @@ change it rather than claiming it is verified.
 
 - `README.md` – project overview and quick start
 - `da3_slam/README.md`, `da3_mvs/README.md`, `da3_vo/README.md` – per-application usage
+- `benchmark/README.md`, `rdk/README.md` – DA3 benchmarks; RDK X5 BPU deployment
 - `docs/README.md` – index of the docs below
 - `docs/repo_structure.md` – directory and file map
 - `docs/architecture.md` – system design and data flow
