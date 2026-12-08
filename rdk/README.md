@@ -106,19 +106,35 @@ views are evaluated). int16 costs 26%: 3.52 s per call all-int8, 4.43 s with thi
 
 ## Speed experiments (not adopted)
 
-The 4 global-attention blocks take ~2.7 s of the 4.2 s compiler estimate, mostly the int16 softmax (`Exp` LUT) and
-the attention split. Graph rewrites tried on one global block (O2 compile, ~1 h; O3 tracks it at ~4.5 h):
+No attention rewrite gave a worthwhile speedup at equal accuracy; the model in this folder is unchanged.
 
-| change | global block latency | result |
-| --- | --- | --- |
-| none | 717 ms | |
-| unnormalized attention, `(exp(S) @ V) / sum` | 372 ms | int8 `exp(S)` loses small weights: focal error 1.5% → 13% |
-| split folded into the softmax row sums and V weights, Relu split | 644 ms | full model O3: 4.42 → 4.36 s on the board, VO accuracy unchanged |
-| per-head QKV projections | 678 ms | |
-| `compile_mode: bandwidth` | 697 ms | |
-| query tiling, 2 tiles | 692 ms | |
+**Full model** (O3 build, `hrt_model_exec perf` and the 4-sequence VO benchmark on the board):
 
-Larger gains need a re-export: a 448×252 input cuts tokens by 20%, 3-frame windows cut global attention ~2.8×.
+| model | ms per call | change | mean ATE % |
+| --- | --- | --- | --- |
+| this folder | 4,424 | | 4.19 |
+| fused split | 4,456 | +0.7% | 4.37 |
+| fused split, 1/128 folded into the V weights | 4,362 | −1.4% | same graph in float |
+
+Fused split: `softmax` written out with the 1/128 rescale moved onto the row sums, and the split done with Relu and
+Sub (the BPU Clip keeps its input's quantization range).
+
+**One global block** (block 5 cut out of the model; O2 compile estimate, ~1 h instead of ~4.5 h at O3; quantization
+error of its output vs float). Used to pick candidates; only the fused split was built as a full model:
+
+| change | block latency | block error | full model |
+| --- | --- | --- | --- |
+| none | 717 ms | 0.086 | |
+| unnormalized attention, `(exp(S) @ V) / sum` | 372 ms | 0.136 | simulated only: focal error 1.5% → 13% |
+| fused split | 644 ms | 0.080 | built, −1.4% (above) |
+| per-head QKV projections | 678 ms | 0.090 | not built |
+| `compile_mode: bandwidth` | 697 ms | | not built |
+| query tiling, 2 tiles | 692 ms | | not built |
+| fused split + per-head QKV + bandwidth | 635 ms | 0.085 | not built |
+
+The block-level −10% of the fused split shrank to −1.4% in the full model: O3 already compiles the current split
+better than O2, and the local-attention blocks got slower. Larger gains need a DA3 re-export: a 448×252 input cuts
+tokens by 20%, 3-frame windows cut global attention ~2.8×.
 
 ## Reference: X5 CPU only
 
