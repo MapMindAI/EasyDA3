@@ -186,12 +186,10 @@ class DepthMetrics:
         return asdict(self)
 
 
-def depth_metrics(
-    samples: Sequence[Tuple[np.ndarray, CropResize, np.ndarray]], min_points: int = 20
-) -> Optional[DepthMetrics]:
+def depth_metrics(samples: Sequence[Tuple[np.ndarray, CropResize, np.ndarray]]) -> Optional[DepthMetrics]:
     """samples: (depth at model resolution, its CropResize, (M, 3) reference u, v, z in original pixels).
 
-    Each frame's depth is scaled by median(z_ref / z) first; metrics are averaged over frames.
+    Each frame's depth is scaled by median(z_ref / z) first; metrics are averaged over frames with 20+ points.
     """
 
     abs_rel, rmse, delta1, num_points = [], [], [], 0
@@ -199,12 +197,12 @@ def depth_metrics(
         height, width = depth.shape
         cols = np.floor((uvz[:, 0] - crop.x0) / crop.scale).astype(np.int64)
         rows = np.floor((uvz[:, 1] - crop.y0) / crop.scale).astype(np.int64)
-        inside = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height) & (uvz[:, 2] > 0)
+        inside = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
         predicted = depth[rows[inside], cols[inside]].astype(np.float64)
         reference = uvz[inside, 2]
-        valid = predicted > 0
+        valid = (predicted > 0) & (reference > 0)
         predicted, reference = predicted[valid], reference[valid]
-        if predicted.size < min_points:
+        if predicted.size < 20:
             continue
         predicted = predicted * np.median(reference / predicted)
         abs_rel.append(np.mean(np.abs(predicted - reference) / reference))
@@ -223,11 +221,10 @@ def depth_metrics(
     )
 
 
-def focal_error_percent(samples: Sequence[Tuple[np.ndarray, CropResize, np.ndarray]]) -> Optional[float]:
-    """samples: (DA3 K at model resolution, its CropResize, reference K in original pixels). Mean of |f - f_ref| / f_ref."""
+def focal_error_percent(samples: Sequence[Tuple[np.ndarray, np.ndarray]]) -> Optional[float]:
+    """samples: (DA3 K, reference K), both in original pixels. Mean of |f - f_ref| / f_ref over fx and fy."""
 
     errors = []
-    for K_model, crop, K_ref in samples:
-        K = crop.intrinsics_to_original(K_model)
+    for K, K_ref in samples:
         errors.extend(abs(K[i, i] - K_ref[i, i]) / K_ref[i, i] for i in (0, 1))
     return float(100.0 * np.mean(errors)) if errors else None

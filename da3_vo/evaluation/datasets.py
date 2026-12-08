@@ -105,15 +105,16 @@ def load_colmap_sequence(
         image_paths.append(path)
         w2c = get_extrinsics_matrix(img)
         ref_c2w[idx] = np.linalg.inv(w2c)
-        if cameras[img.camera_id].model in ("SIMPLE_PINHOLE", "PINHOLE"):
+        try:
             ref_K[idx] = get_intrinsics_matrix(cameras[img.camera_id])
+        except ValueError:  # distorted camera models: no focal reference
+            pass
 
-        observed = [(xy, points[pid].xyz) for xy, pid in zip(img.xys, img.point3D_ids) if pid >= 0 and pid in points]
+        observed = [k for k, point_id in enumerate(img.point3D_ids) if point_id in points]
         if observed:
-            xys = np.array([xy for xy, _ in observed], dtype=np.float64)
-            xyz = np.array([p for _, p in observed], dtype=np.float64)
+            xyz = np.array([points[img.point3D_ids[k]].xyz for k in observed])
             z = xyz @ w2c[2, :3] + w2c[2, 3]
-            ref_sparse_depth[idx] = np.column_stack([xys, z])
+            ref_sparse_depth[idx] = np.column_stack([img.xys[observed], z])
 
     seq_name = name or f"{Path(image_dir).parent.name}_{prefix.strip('/') or 'all'}"
     return SequenceData(

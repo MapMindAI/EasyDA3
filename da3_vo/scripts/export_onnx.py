@@ -12,13 +12,12 @@ the two export patches from https://huggingface.co/gggliuye/Depth-Anything-V3-ON
 Weights come from Hugging Face (depth-anything/DA3-SMALL or DA3-BASE), unchanged. The graph matches the shipped
 exports: CUDA FP16 autocast, opset 20, outputs depth, intrinsics, extrinsics (w2c, 3x4), depth_conf. Exporting
 da3_small_5 this way reproduces the shipped da3_small_5_504x280.onnx bit for bit. With --image-dir, the ONNX
-outputs are compared with PyTorch on 5 real frames.
+outputs are compared with PyTorch on N real frames (every 8th).
 """
 
 from __future__ import annotations
 
 import argparse
-import glob
 import os
 import sys
 from pathlib import Path
@@ -29,13 +28,14 @@ import numpy as np
 if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from da3_vo.evaluation.datasets import load_image_folder
 from da3_vo.logging_utils import configure_logging, get_logger
 from da3_vo.model.preprocess import center_crop_resize
 from da3_vo.model.specs import get_model_spec, list_model_names
 
 logger = get_logger(__name__)
 
-OUTPUT_NAMES = ["depth", "intrinsics", "extrinsics", "depth_conf"]
+OUTPUT_NAMES = ["depth", "intrinsics", "extrinsics", "depth_conf"]  # order of DA3Export.forward, as shipped
 
 
 def build_wrapper(variant: str):
@@ -63,7 +63,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", required=True, help=f"one of {list_model_names()}")
     parser.add_argument("--output", default=None, help="default: the model's onnx_path()")
-    parser.add_argument("--image-dir", default=None, help="compare ONNX and PyTorch outputs on 5 of these frames")
+    parser.add_argument("--image-dir", default=None, help="compare ONNX and PyTorch outputs on N of these frames")
     args = parser.parse_args()
 
     os.environ["TORCHDYNAMO_DISABLE"] = "1"
@@ -92,22 +92,19 @@ def main() -> None:
     if args.image_dir:
         import onnxruntime as ort
 
-        paths = sorted(
-            glob.glob(os.path.join(args.image_dir, "*.jpg")) + glob.glob(os.path.join(args.image_dir, "*.png"))
-        )
-        frames = [center_crop_resize(cv2.imread(p), spec.input_width, spec.input_height)[0] for p in paths[0:40:8]]
-        image = np.stack(frames[: spec.num_frames])[None]
-        with torch.no_grad():
-            expected = [t.float().cpu().numpy() for t in model(torch.from_numpy(image).cuda())]
+        paths = load_image_folder(args.image_dir, step=8, max_frames=spec.num_frames).image_paths
+        image = np.stack([center_crop_resize(cv2.imread(p), spec.input_width, spec.input_height)[0] for p in paths])
+        image = image[None]
+        expected = [t.float().cpu().numpy() for t in model(torch.from_numpy(image).cuda())]
         session = ort.InferenceSession(str(output), providers=["CPUExecutionProvider"])
         for name, reference, got in zip(OUTPUT_NAMES, expected, session.run(OUTPUT_NAMES, {"image": image})):
-            relative = np.abs(got - reference) / (np.abs(reference) + 1e-6)
+            difference = np.abs(got - reference)
             logger.info(
                 "%s %s: max abs diff %.3g, median rel diff %.3g",
                 name,
                 got.shape,
-                np.abs(got - reference).max(),
-                np.median(relative),
+                difference.max(),
+                np.median(difference / (np.abs(reference) + 1e-6)),
             )
 
 

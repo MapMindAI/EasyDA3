@@ -157,17 +157,20 @@ def test_umeyama_recovers_sim3():
     np.testing.assert_allclose(t, [1.0, -2.0, 0.5], atol=1e-9)
 
 
-def test_center_crop_resize_keeps_intrinsics_consistent():
+@pytest.mark.parametrize("width, height", [(504, 280), (448, 252)])
+def test_center_crop_resize_keeps_intrinsics_consistent(width, height):
     image = np.zeros((1000, 1000, 3), np.uint8)
-    tensor, crop = center_crop_resize(image, 504, 280)
-    assert tensor.shape == (3, 280, 504)
-    # 1000x1000 -> crop 1000x556 centred, scale 1000/504.
-    assert crop.x0 == 0 and crop.y0 == 222
-    K_model = np.array([[252.0, 0, 252.0], [0, 252.0, 140.0], [0, 0, 1]])
-    K = crop.intrinsics_to_original(K_model)
-    assert K[0, 0] == pytest.approx(500.0, rel=1e-3)
-    assert K[0, 2] == pytest.approx(500.0, rel=1e-3)
-    assert K[1, 2] == pytest.approx(222 + 140 * 1000 / 504, rel=1e-6)
+    tensor, crop = center_crop_resize(image, width, height)
+    assert tensor.shape == (3, height, width)
+    # 1000x1000 -> centred crop of the model aspect, uniform scale 1000 / width.
+    crop_height = round(1000 * height / width)
+    assert crop.x0 == 0 and crop.y0 == (1000 - crop_height) // 2
+    assert crop.scale == pytest.approx(1000 / width)
+    K_reference = np.array([[500.0, 0, 500.0], [0, 500.0, 500.0], [0, 0, 1]])
+    K_model = np.array([[500.0, 0, 500.0 - crop.x0], [0, 500.0, 500.0 - crop.y0], [0, 0, 1]])
+    K_model[:2] /= crop.scale
+    np.testing.assert_allclose(crop.intrinsics_to_original(K_model), K_reference, atol=1e-9)
+    assert focal_error_percent([(crop.intrinsics_to_original(K_model), K_reference)]) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_model_registry():
@@ -178,20 +181,6 @@ def test_model_registry():
     assert small_448.onnx_path() == EXPORTED_ONNX_DIR / "da3_small_5_448x252.onnx"
     with pytest.raises(ValueError):
         get_model_spec("da3_huge_7")
-
-
-def test_intrinsics_agree_across_resolutions():
-    """The same camera seen at 504x280 and 448x252 maps back to the same original intrinsics."""
-    image = np.zeros((1000, 1000, 3), np.uint8)
-    K_original = np.array([[500.0, 0, 500.0], [0, 500.0, 500.0], [0, 0, 1]])
-    for width, height in ((504, 280), (448, 252)):
-        _, crop = center_crop_resize(image, width, height)
-        K_model = K_original.copy()
-        K_model[:2] /= crop.scale
-        K_model[0, 2] -= crop.x0 / crop.scale
-        K_model[1, 2] -= crop.y0 / crop.scale
-        np.testing.assert_allclose(crop.intrinsics_to_original(K_model), K_original, atol=1e-9)
-        assert focal_error_percent([(K_model, crop, K_original)]) == pytest.approx(0.0, abs=1e-9)
 
 
 def test_depth_metrics_are_scale_free():

@@ -127,7 +127,7 @@ def benchmark_model(args, model_name: str, sequences, out_dir: Path) -> List[dic
                 )
                 row["depth"] = dm.to_dict() if dm else None
                 row["focal_err_percent"] = focal_error_percent(
-                    [(f.intrinsics_model, f.crop, sequence.ref_K[i]) for i, f in frames if i in sequence.ref_K]
+                    [(f.intrinsics_original, sequence.ref_K[i]) for i, f in frames if i in sequence.ref_K]
                 )
             else:
                 row["_aligned"] = traj
@@ -178,7 +178,8 @@ def write_markdown(path: Path, rows: List[dict], args) -> None:
             f"| {_fmt(r['infer_ms_per_frame'], '{:.1f}')} "
             f"| {_fmt(wm.get('rot_err_median_deg'))} | {_fmt(wm.get('trans_dir_err_median_deg'))} "
             f"| {_fmt(tm.get('ate_rmse_percent'))} | {_fmt(tm.get('rpe_rot_mean_deg'))} "
-            f"| {_fmt(dm.get('abs_rel'), '{:.3f}')} | {_fmt(dm.get('rmse'), '{:.3f}')} | {_fmt(dm.get('delta1'), '{:.3f}')} "
+            f"| {_fmt(dm.get('abs_rel'), '{:.3f}')} | {_fmt(dm.get('rmse'), '{:.3f}')} "
+            f"| {_fmt(dm.get('delta1'), '{:.3f}')} "
             f"| {_fmt(r.get('focal_err_percent'))} | {r['num_posed']}/{r['num_frames']} |"
         )
     path.write_text("\n".join(lines) + "\n")
