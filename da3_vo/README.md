@@ -5,15 +5,20 @@ graph. Consecutive images are grouped into windows of N frames, DA3 predicts dep
 and windows are chained through the frames they share.
 
 The DA3 models are the ONNX exports in the [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT) submodule
-(`third_party/EasyTensorRT`). Each export has a fixed frame count N and input size 504x280:
+(`third_party/EasyTensorRT`), plus re-exports at other sizes. Each export has a fixed frame count N and input size:
 
-| model | backbone | N |
-| --- | --- | --- |
-| `da3_small_2` | small | 2 |
-| `da3_small_5` | small | 5 |
-| `da3_small_10` | small | 10 |
-| `da3_base_5` (default) | base | 5 |
-| `da3_base_10` | base | 10 |
+| model | backbone | N | input | ONNX |
+| --- | --- | --- | --- | --- |
+| `da3_small_2` | small | 2 | 504x280 | submodule |
+| `da3_small_5` | small | 5 | 504x280 | submodule |
+| `da3_small_5_448x252` | small | 5 | 448x252 | `scripts/export_onnx.py` → `output_da3_onnx/` |
+| `da3_small_10` | small | 10 | 504x280 | submodule |
+| `da3_base_5` (default) | base | 5 | 504x280 | submodule |
+| `da3_base_10` | base | 10 | 504x280 | submodule |
+
+`export_onnx.py` exports any registered model from the official DA3 weights (setup in its docstring); exporting
+`da3_small_5` this way reproduces the submodule file bit for bit. To add a size, add a `DA3ModelSpec` to
+`model/specs.py`; width and height must be multiples of 14.
 
 ## Setup
 
@@ -79,7 +84,7 @@ da3_vo/
 ├── model/        specs.py (DA3ModelSpec registry), backends.py (DA3Backend, Triton / onnxruntime), preprocess.py
 ├── vo/           base.py (DA3VOBase), sequential.py (SequentialDA3VO)
 ├── evaluation/   metrics.py (Sim3, ATE/RPE, in-window error), datasets.py, trajectory_io.py
-├── scripts/      run_vo.py, cli_common.py
+├── scripts/      run_vo.py, export_onnx.py, cli_common.py
 ├── triton/       triton_repo.py, run_triton_server.sh, model_repository/ (generated)
 └── tests/        synthetic-backend tests
 ```

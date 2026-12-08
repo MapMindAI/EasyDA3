@@ -39,7 +39,7 @@ if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
 
 from da3_vo.logging_utils import configure_logging, get_logger
 from da3_vo.model.preprocess import center_crop_resize
-from da3_vo.model.specs import DEFAULT_ONNX_DIR, get_model_spec, list_model_names
+from da3_vo.model.specs import get_model_spec, list_model_names
 
 logger = get_logger(__name__)
 
@@ -267,7 +267,7 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
         options.intra_op_num_threads = threads
     available = ort.get_available_providers()
     providers = providers or [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in available]
-    session = ort.InferenceSession(str(spec.onnx_path(DEFAULT_ONNX_DIR)), sess_options=options, providers=providers)
+    session = ort.InferenceSession(str(spec.onnx_path()), sess_options=options, providers=providers)
     input_name = session.get_inputs()[0].name
 
     wall = []
@@ -288,7 +288,7 @@ def profile(model: str, image_dir: str, runs: int, warmup: int, threads: int, pr
 
     blocks = attention_types(per_run[0], spec.num_frames)
     block_attention = {b: kind for b, (kind, _) in blocks.items()}
-    stage_of = StageMap(spec.onnx_path(DEFAULT_ONNX_DIR), block_attention)
+    stage_of = StageMap(spec.onnx_path(), block_attention)
     stage_ms: List[Dict[str, float]] = []
     stage_comp: Dict[str, Dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
 
@@ -421,7 +421,7 @@ def profile_tensorrt(model: str, profile_json: str, layers_json: str, onnx_path:
         for b, t in tokens.items()
     }
     block_attention = {b: kind for b, (kind, _) in blocks.items()}
-    stage_of = StageMap(onnx_path or get_model_spec(model).onnx_path(DEFAULT_ONNX_DIR), block_attention)
+    stage_of = StageMap(onnx_path or get_model_spec(model).onnx_path(), block_attention)
     stg: Dict[str, float] = collections.defaultdict(float)
     stage_comp: Dict[str, Dict[str, float]] = collections.defaultdict(lambda: collections.defaultdict(float))
 

@@ -1,4 +1,5 @@
-"""Registry of the DA3 ONNX models shipped in the EasyTensorRT submodule.
+"""Registry of the DA3 ONNX models: the ones shipped in the EasyTensorRT submodule, plus re-exports at other sizes
+(da3_vo/scripts/export_onnx.py, written to output_da3_onnx/).
 
 Each exported model has a fixed number of input frames N and a fixed input size, baked into the ONNX graph:
     image:      [1, N, 3, H, W]  float32 RGB in [0, 1]
@@ -17,6 +18,7 @@ from typing import Dict, List
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EASY_TENSORRT_DIR = REPO_ROOT / "third_party" / "EasyTensorRT"
 DEFAULT_ONNX_DIR = EASY_TENSORRT_DIR / "model_repository" / "depthanything3_onnx" / "1"
+EXPORTED_ONNX_DIR = REPO_ROOT / "output_da3_onnx"
 
 
 @dataclass(frozen=True)
@@ -26,13 +28,14 @@ class DA3ModelSpec:
     num_frames: int
     input_width: int = 504
     input_height: int = 280
+    onnx_dir: Path = DEFAULT_ONNX_DIR
 
     @property
     def onnx_filename(self) -> str:
-        return f"{self.name}_{self.input_width}x{self.input_height}.onnx"
+        return f"da3_{self.variant}_{self.num_frames}_{self.input_width}x{self.input_height}.onnx"
 
-    def onnx_path(self, onnx_dir: str | Path = DEFAULT_ONNX_DIR) -> Path:
-        return Path(onnx_dir) / self.onnx_filename
+    def onnx_path(self, onnx_dir: str | Path | None = None) -> Path:
+        return Path(onnx_dir or self.onnx_dir) / self.onnx_filename
 
     def bpu_path(self, bpu_dir: str | Path) -> Path:
         """RDK X5 BPU model built by rdk/build_bpu_model.py."""
@@ -48,6 +51,7 @@ MODEL_SPECS: Dict[str, DA3ModelSpec] = {
     for spec in [
         DA3ModelSpec("da3_small_2", "small", 2),
         DA3ModelSpec("da3_small_5", "small", 5),
+        DA3ModelSpec("da3_small_5_448x252", "small", 5, 448, 252, EXPORTED_ONNX_DIR),
         DA3ModelSpec("da3_small_10", "small", 10),
         DA3ModelSpec("da3_base_5", "base", 5),
         DA3ModelSpec("da3_base_10", "base", 10),

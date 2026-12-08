@@ -35,18 +35,19 @@ EasyDA3/
 │   ├── README.md
 │   ├── __init__.py            Public API (DA3VOBase, SequentialDA3VO, backends, model specs)
 │   ├── model/                 DA3 model access
-│   │   ├── specs.py           DA3ModelSpec registry: name, frames per call N, input size, ONNX path
+│   │   ├── specs.py           DA3ModelSpec registry: name, frames per call N, input size, ONNX folder
 │   │   ├── backends.py        DA3Backend base; TritonDA3Backend, OnnxRuntimeDA3Backend; DA3Prediction
-│   │   └── preprocess.py      Center-crop + resize to 504x280; CropResize maps intrinsics back
+│   │   └── preprocess.py      Center-crop + resize to the model size; CropResize maps intrinsics back
 │   ├── vo/                    VO algorithms
 │   │   ├── base.py            DA3VOBase (abstract), VOFrame / WindowRecord / VOStepResult records
 │   │   └── sequential.py      SequentialDA3VO (sliding windows, depth-ratio scale)
 │   ├── evaluation/            Evaluation against reference poses
-│   │   ├── metrics.py         Umeyama Sim(3), ATE/RPE, in-window relative-pose metrics
-│   │   ├── datasets.py        Image-folder and COLMAP-sequence loaders (reference poses)
+│   │   ├── metrics.py         Umeyama Sim(3), ATE/RPE, in-window relative-pose, sparse-depth and focal metrics
+│   │   ├── datasets.py        Image-folder and COLMAP-sequence loaders (reference poses, K, sparse depth)
 │   │   └── trajectory_io.py   TUM trajectory writer, trajectory plots
 │   ├── scripts/               CLIs
 │   │   ├── run_vo.py          VO on one sequence with one model
+│   │   ├── export_onnx.py     Export a registered DA3 model to ONNX at its N and input size
 │   │   └── cli_common.py      Shared CLI arguments (also used by benchmark/)
 │   ├── triton/
 │   │   ├── triton_repo.py     Writes model_repository/ with one Triton model per DA3 variant
@@ -104,4 +105,4 @@ EasyDA3/
 ## Ignored / generated paths
 
 From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `output_da3_vo/`,
-`output_da3_vo_benchmark/`, `output_da3_rdk/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.
+`output_da3_vo_benchmark/`, `output_da3_rdk/`, `output_da3_onnx/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.

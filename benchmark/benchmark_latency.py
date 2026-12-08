@@ -6,8 +6,9 @@ Use it to compare compute cost across backends, e.g. CPU only:
     python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
         --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
 
-Per model it reports latency per call (N frames) and the VO cost per new frame with window overlap 1
-(latency / (N - 1)), which is what a sliding-window SequentialDA3VO pays per input frame.
+Per model it reports latency per call (N frames; mean, std, median, P90), image preprocessing per frame (crop,
+resize, not part of the call), and the VO cost per new frame with window overlap 1 (latency / (N - 1)), which is
+what a sliding-window SequentialDA3VO pays per input frame.
 """
 
 from __future__ import annotations
@@ -64,9 +65,11 @@ def main() -> None:
     for name in models:
         spec = get_model_spec(name)
         try:
+            start = time.perf_counter()
             frames = [
                 center_crop_resize(img, spec.input_width, spec.input_height)[0] for img in images[: spec.num_frames]
             ]
+            preprocess_ms = (time.perf_counter() - start) * 1000.0 / spec.num_frames
             backend = make_backend(args, spec)
 
             with backend:
@@ -88,7 +91,10 @@ def main() -> None:
             "num_frames_per_window": spec.num_frames,
             "latency_ms_mean": float(lat.mean()),
             "latency_ms_std": float(lat.std()),
+            "latency_ms_median": float(np.median(lat)),
+            "latency_ms_p90": float(np.percentile(lat, 90)),
             "latency_ms_min": float(lat.min()),
+            "preprocess_ms_per_frame": float(preprocess_ms),
             "ms_per_input_frame": float(lat.mean() / spec.num_frames),
             "vo_ms_per_new_frame_overlap1": float(lat.mean() / (spec.num_frames - 1)),
         }

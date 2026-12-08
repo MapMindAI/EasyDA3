@@ -5,7 +5,7 @@ DA3 model benchmarks for [`da3_vo`](../da3_vo). Results, charts and the full com
 
 | Script | What it measures |
 | --- | --- |
-| `benchmark.py` | Every model x COLMAP sequences through `SequentialDA3VO`: in-window pose error, ATE / RPE, trajectories |
+| `benchmark.py` | Every model x COLMAP sequences through `SequentialDA3VO`: in-window pose error, ATE / RPE, depth at the COLMAP sparse points (AbsRel, RMSE, δ1), focal error, trajectories |
 | `benchmark_latency.py` | Inference time per model on any backend (e.g. CPU only), no VO |
 | `profile_components.py` | Time per stage (per image / cross-view / camera head / depth head) and per component (self-attention, cross-frame attention, MLP, ...) from the onnxruntime profiler or a TensorRT engine profile |
 | `plot_benchmark.py` | Charts from the JSON outputs of the scripts above (default `output_da3_vo_charts/`; the wiki's copies are in its `images/`) |

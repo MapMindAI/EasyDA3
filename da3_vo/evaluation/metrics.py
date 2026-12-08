@@ -1,7 +1,8 @@
-"""Trajectory metrics against reference camera-to-world poses.
+"""Trajectory, depth and focal metrics against a reference (COLMAP).
 
 All poses are 4x4 camera-to-world. The VO trajectory has an arbitrary origin and scale, so global metrics first
-align it to the reference with a Sim(3) (Umeyama on camera centres).
+align it to the reference with a Sim(3) (Umeyama on camera centres). Depth is compared at the reference's sparse
+points after a per-frame median scale.
 """
 
 from __future__ import annotations
@@ -10,6 +11,8 @@ from dataclasses import asdict, dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
+
+from ..model.preprocess import CropResize
 
 
 def umeyama_sim3(src: np.ndarray, dst: np.ndarray) -> Tuple[float, np.ndarray, np.ndarray]:
@@ -169,3 +172,62 @@ def align_trajectory(est_c2w: Dict[int, np.ndarray], ref_c2w: Dict[int, np.ndarr
         p[:3, 3] = s * R @ pose[:3, 3] + t
         out[i] = p
     return out
+
+
+@dataclass
+class DepthMetrics:
+    num_frames: int
+    num_points: int
+    abs_rel: float
+    rmse: float  # reference units
+    delta1: float  # fraction with max(d / d_ref, d_ref / d) < 1.25
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+
+def depth_metrics(
+    samples: Sequence[Tuple[np.ndarray, CropResize, np.ndarray]], min_points: int = 20
+) -> Optional[DepthMetrics]:
+    """samples: (depth at model resolution, its CropResize, (M, 3) reference u, v, z in original pixels).
+
+    Each frame's depth is scaled by median(z_ref / z) first; metrics are averaged over frames.
+    """
+
+    abs_rel, rmse, delta1, num_points = [], [], [], 0
+    for depth, crop, uvz in samples:
+        height, width = depth.shape
+        cols = np.floor((uvz[:, 0] - crop.x0) / crop.scale).astype(np.int64)
+        rows = np.floor((uvz[:, 1] - crop.y0) / crop.scale).astype(np.int64)
+        inside = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height) & (uvz[:, 2] > 0)
+        predicted = depth[rows[inside], cols[inside]].astype(np.float64)
+        reference = uvz[inside, 2]
+        valid = predicted > 0
+        predicted, reference = predicted[valid], reference[valid]
+        if predicted.size < min_points:
+            continue
+        predicted = predicted * np.median(reference / predicted)
+        abs_rel.append(np.mean(np.abs(predicted - reference) / reference))
+        rmse.append(np.sqrt(np.mean((predicted - reference) ** 2)))
+        delta1.append(np.mean(np.maximum(predicted / reference, reference / predicted) < 1.25))
+        num_points += predicted.size
+
+    if not abs_rel:
+        return None
+    return DepthMetrics(
+        num_frames=len(abs_rel),
+        num_points=num_points,
+        abs_rel=float(np.mean(abs_rel)),
+        rmse=float(np.mean(rmse)),
+        delta1=float(np.mean(delta1)),
+    )
+
+
+def focal_error_percent(samples: Sequence[Tuple[np.ndarray, CropResize, np.ndarray]]) -> Optional[float]:
+    """samples: (DA3 K at model resolution, its CropResize, reference K in original pixels). Mean of |f - f_ref| / f_ref."""
+
+    errors = []
+    for K_model, crop, K_ref in samples:
+        K = crop.intrinsics_to_original(K_model)
+        errors.extend(abs(K[i, i] - K_ref[i, i]) / K_ref[i, i] for i in (0, 1))
+    return float(100.0 * np.mean(errors)) if errors else None

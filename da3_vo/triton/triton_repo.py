@@ -4,7 +4,7 @@ EasyTensorRT's own repository serves one DA3 variant at a time (`depthanything3_
 `default_model_filename`). For VO and benchmarking we want all variants side by side, so this script writes
 
     <output>/<model_name>/config.pbtxt
-    <output>/<model_name>/1/<onnx file>  -> relative symlink into third_party/EasyTensorRT
+    <output>/<model_name>/1/<onnx file>  -> relative symlink into third_party/EasyTensorRT or output_da3_onnx
 
 The symlinks are relative, so the repository works inside Docker as long as the whole EasyDA3 checkout is
 mounted (run_triton_server.sh mounts it at /repo).
@@ -20,7 +20,7 @@ from pathlib import Path
 if __package__ in (None, ""):  # allow `python da3_vo/<dir>/<script>.py`
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from da3_vo.model.specs import DEFAULT_ONNX_DIR, MODEL_SPECS, DA3ModelSpec
+from da3_vo.model.specs import MODEL_SPECS, DA3ModelSpec
 
 
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "model_repository"
@@ -71,7 +71,7 @@ default_model_filename: "{filename}"
 """
 
 
-def write_model(spec: DA3ModelSpec, output_dir: Path, onnx_dir: Path, kind: str) -> Path:
+def write_model(spec: DA3ModelSpec, output_dir: Path, onnx_dir: Path | None, kind: str) -> Path:
     model_dir = output_dir / spec.triton_model_name
     version_dir = model_dir / "1"
     version_dir.mkdir(parents=True, exist_ok=True)
@@ -98,7 +98,7 @@ def write_model(spec: DA3ModelSpec, output_dir: Path, onnx_dir: Path, kind: str)
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--onnx-dir", type=Path, default=DEFAULT_ONNX_DIR)
+    parser.add_argument("--onnx-dir", type=Path, default=None, help="Default: each model's own folder")
     parser.add_argument("--cpu", action="store_true", help="Use KIND_CPU instances instead of KIND_GPU")
     args = parser.parse_args()
 

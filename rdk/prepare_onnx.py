@@ -23,7 +23,7 @@ from da3_vo.evaluation.datasets import load_image_folder
 from da3_vo.evaluation.metrics import rotation_angle_deg
 from da3_vo.logging_utils import configure_logging, get_logger
 from da3_vo.model.preprocess import center_crop_resize
-from da3_vo.model.specs import DEFAULT_ONNX_DIR, get_model_spec, list_model_names
+from da3_vo.model.specs import get_model_spec, list_model_names
 from rdk import onnx_rewrite
 
 logger = get_logger(__name__)
@@ -87,7 +87,7 @@ def main() -> None:
     import onnx
 
     spec = get_model_spec(args.model)
-    source = str(spec.onnx_path(DEFAULT_ONNX_DIR))
+    source = str(spec.onnx_path())
     model = onnx.shape_inference.infer_shapes(prepare(onnx.load(source), args.reference_view))
     onnx.checker.check_model(model)
 

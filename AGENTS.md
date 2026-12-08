@@ -130,8 +130,9 @@ change it rather than claiming it is verified.
 - Data records live in `da3_slam/streaming/records.py` as dataclasses. Add fields there rather than passing
   loose dicts.
 - **DA3 ONNX models have a fixed frame count N** (`da3_vo/model/specs.py`). Every call must send exactly N frames;
-  `DA3Backend.infer` enforces this. Add new exports to `MODEL_SPECS`.
-- `da3_vo` preprocessing center-crops to the 504x280 aspect ratio (no stretch); map intrinsics back with
+  `DA3Backend.infer` enforces this. Add new exports to `MODEL_SPECS`; `da3_vo/scripts/export_onnx.py` writes
+  re-exports at other sizes to `output_da3_onnx/`.
+- `da3_vo` preprocessing center-crops to the model's aspect ratio (no stretch); map intrinsics back with
   `CropResize.intrinsics_to_original`.
 
 ## Making changes

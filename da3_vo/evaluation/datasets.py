@@ -2,7 +2,7 @@
 
 - image folder: sorted images, no reference poses.
 - COLMAP sequence: images whose COLMAP names share a prefix (e.g. one camera of a rig, `front/`), sorted by
-  name, with COLMAP camera-to-world poses as reference.
+  name, with COLMAP camera-to-world poses, intrinsics and sparse point depths as reference.
 """
 
 from __future__ import annotations
@@ -24,6 +24,8 @@ class SequenceData:
     name: str
     image_paths: List[str]
     ref_c2w: Optional[Dict[int, np.ndarray]] = None  # keyed by index into image_paths
+    ref_K: Optional[Dict[int, np.ndarray]] = None  # 3x3, original image pixels
+    ref_sparse_depth: Optional[Dict[int, np.ndarray]] = None  # (M, 3) u, v (original pixels), camera z
 
     def __len__(self) -> int:
         return len(self.image_paths)
@@ -63,17 +65,31 @@ def load_colmap_sequence(
 
     sys.path.insert(0, str(REPO_ROOT / "da3_mvs"))
     try:
-        from colmap_loader import get_extrinsics_matrix, read_images_binary, read_images_text
+        from colmap_loader import (
+            get_extrinsics_matrix,
+            get_intrinsics_matrix,
+            read_cameras_binary,
+            read_cameras_text,
+            read_images_binary,
+            read_images_text,
+            read_points3D_raw_binary,
+            read_points3D_raw_text,
+        )
     finally:
         sys.path.pop(0)
 
     sparse = Path(sparse_dir)
     if (sparse / "images.bin").is_file():
         images = read_images_binary(str(sparse / "images.bin"))
+        cameras = read_cameras_binary(str(sparse / "cameras.bin"))
+        points_path, read_points = sparse / "points3D.bin", read_points3D_raw_binary
     elif (sparse / "images.txt").is_file():
         images = read_images_text(str(sparse / "images.txt"))
+        cameras = read_cameras_text(str(sparse / "cameras.txt"))
+        points_path, read_points = sparse / "points3D.txt", read_points3D_raw_text
     else:
         raise FileNotFoundError(f"No images.bin / images.txt in {sparse_dir}")
+    points = read_points(str(points_path)) if points_path.is_file() else {}
 
     selected = sorted((img for img in images.values() if img.name.startswith(prefix)), key=lambda img: img.name)
     selected = _subsample(selected, start, step, max_frames)
@@ -81,13 +97,25 @@ def load_colmap_sequence(
         raise ValueError(f"No COLMAP images with prefix '{prefix}' in {sparse_dir}")
 
     image_paths = []
-    ref_c2w = {}
+    ref_c2w, ref_K, ref_sparse_depth = {}, {}, {}
     for idx, img in enumerate(selected):
         path = os.path.join(image_dir, img.name)
         if not os.path.isfile(path):
             raise FileNotFoundError(path)
         image_paths.append(path)
-        ref_c2w[idx] = np.linalg.inv(get_extrinsics_matrix(img))
+        w2c = get_extrinsics_matrix(img)
+        ref_c2w[idx] = np.linalg.inv(w2c)
+        if cameras[img.camera_id].model in ("SIMPLE_PINHOLE", "PINHOLE"):
+            ref_K[idx] = get_intrinsics_matrix(cameras[img.camera_id])
+
+        observed = [(xy, points[pid].xyz) for xy, pid in zip(img.xys, img.point3D_ids) if pid >= 0 and pid in points]
+        if observed:
+            xys = np.array([xy for xy, _ in observed], dtype=np.float64)
+            xyz = np.array([p for _, p in observed], dtype=np.float64)
+            z = xyz @ w2c[2, :3] + w2c[2, 3]
+            ref_sparse_depth[idx] = np.column_stack([xys, z])
 
     seq_name = name or f"{Path(image_dir).parent.name}_{prefix.strip('/') or 'all'}"
-    return SequenceData(name=seq_name, image_paths=image_paths, ref_c2w=ref_c2w)
+    return SequenceData(
+        name=seq_name, image_paths=image_paths, ref_c2w=ref_c2w, ref_K=ref_K, ref_sparse_depth=ref_sparse_depth
+    )

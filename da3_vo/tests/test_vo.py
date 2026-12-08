@@ -4,8 +4,14 @@ import numpy as np
 import pytest
 
 from da3_vo.model.backends import DA3Backend
-from da3_vo.evaluation.metrics import trajectory_metrics, umeyama_sim3, window_metrics
-from da3_vo.model.specs import DA3ModelSpec, get_model_spec
+from da3_vo.evaluation.metrics import (
+    depth_metrics,
+    focal_error_percent,
+    trajectory_metrics,
+    umeyama_sim3,
+    window_metrics,
+)
+from da3_vo.model.specs import EXPORTED_ONNX_DIR, DA3ModelSpec, get_model_spec
 from da3_vo.model.preprocess import center_crop_resize
 from da3_vo.vo.sequential import SequentialDA3VO
 
@@ -168,5 +174,36 @@ def test_model_registry():
     spec = get_model_spec("da3_base_5")
     assert spec.num_frames == 5
     assert spec.onnx_filename == "da3_base_5_504x280.onnx"
+    small_448 = get_model_spec("da3_small_5_448x252")
+    assert small_448.onnx_path() == EXPORTED_ONNX_DIR / "da3_small_5_448x252.onnx"
     with pytest.raises(ValueError):
         get_model_spec("da3_huge_7")
+
+
+def test_intrinsics_agree_across_resolutions():
+    """The same camera seen at 504x280 and 448x252 maps back to the same original intrinsics."""
+    image = np.zeros((1000, 1000, 3), np.uint8)
+    K_original = np.array([[500.0, 0, 500.0], [0, 500.0, 500.0], [0, 0, 1]])
+    for width, height in ((504, 280), (448, 252)):
+        _, crop = center_crop_resize(image, width, height)
+        K_model = K_original.copy()
+        K_model[:2] /= crop.scale
+        K_model[0, 2] -= crop.x0 / crop.scale
+        K_model[1, 2] -= crop.y0 / crop.scale
+        np.testing.assert_allclose(crop.intrinsics_to_original(K_model), K_original, atol=1e-9)
+        assert focal_error_percent([(K_model, crop, K_original)]) == pytest.approx(0.0, abs=1e-9)
+
+
+def test_depth_metrics_are_scale_free():
+    image = np.zeros((1000, 1000, 3), np.uint8)
+    _, crop = center_crop_resize(image, 448, 252)
+    rng = np.random.default_rng(2)
+    depth = rng.uniform(1.0, 10.0, size=(252, 448)).astype(np.float32)
+    rows, cols = rng.integers(0, 252, 200), rng.integers(0, 448, 200)
+    u = (cols + 0.5) * crop.scale + crop.x0
+    v = (rows + 0.5) * crop.scale + crop.y0
+    uvz = np.column_stack([u, v, 3.0 * depth[rows, cols]])
+    exact = depth_metrics([(depth, crop, uvz)])
+    assert exact.abs_rel == pytest.approx(0.0, abs=1e-6) and exact.delta1 == 1.0
+    noisy = depth_metrics([(depth * rng.uniform(0.9, 1.1, size=depth.shape), crop, uvz)])
+    assert 0.0 < noisy.abs_rel < 0.1

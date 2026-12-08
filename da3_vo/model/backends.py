@@ -19,7 +19,7 @@ from typing import Dict, Optional, Sequence
 import numpy as np
 
 from ..logging_utils import get_logger
-from .specs import DEFAULT_ONNX_DIR, DA3ModelSpec
+from .specs import DA3ModelSpec
 
 
 logger = get_logger(__name__)
@@ -100,7 +100,7 @@ class OnnxRuntimeDA3Backend(DA3Backend):
     def __init__(
         self,
         spec: DA3ModelSpec,
-        onnx_dir: str | Path = DEFAULT_ONNX_DIR,
+        onnx_dir: str | Path | None = None,
         providers: Optional[Sequence[str]] = None,
         intra_op_num_threads: int = 0,
     ):
@@ -111,7 +111,8 @@ class OnnxRuntimeDA3Backend(DA3Backend):
         if not path.is_file() or path.stat().st_size < 1024:
             raise FileNotFoundError(
                 f"ONNX model not found or is an LFS pointer: {path}. "
-                "Run `git submodule update --init` and `git lfs pull` in third_party/EasyTensorRT."
+                "Run `git submodule update --init` and `git lfs pull` in third_party/EasyTensorRT, "
+                "or export it with da3_vo/scripts/export_onnx.py."
             )
 
         if providers is None:

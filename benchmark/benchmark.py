@@ -5,7 +5,8 @@ For each model and each sequence it runs SequentialDA3VO and records:
   - accuracy vs. reference poses (COLMAP sequences only):
       * window metrics: scale-free relative rotation / translation-direction error of DA3 poses inside each
         window (model quality, independent of chaining),
-      * trajectory metrics: ATE RMSE after Sim(3) alignment and per-step RPE of the chained trajectory.
+      * trajectory metrics: ATE RMSE after Sim(3) alignment and per-step RPE of the chained trajectory,
+      * depth at the COLMAP sparse points (per-frame median scale) and focal length error.
 
     python benchmark/benchmark.py --backend triton --triton-url localhost:8001 \
         --colmap-root /data/session_a --colmap-root /data/session_b --colmap-prefix front/ \
@@ -30,7 +31,13 @@ import numpy as np
 if __package__ in (None, ""):  # allow `python benchmark/<script>.py`
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from da3_vo.evaluation.metrics import align_trajectory, trajectory_metrics, window_metrics
+from da3_vo.evaluation.metrics import (
+    align_trajectory,
+    depth_metrics,
+    focal_error_percent,
+    trajectory_metrics,
+    window_metrics,
+)
 from da3_vo.evaluation.trajectory_io import plot_trajectories, save_tum_trajectory
 from da3_vo.logging_utils import configure_logging, get_logger
 from da3_vo.model.preprocess import center_crop_resize
@@ -79,7 +86,7 @@ def benchmark_model(args, model_name: str, sequences, out_dir: Path) -> List[dic
 
         for sequence in sequences:
             logger.info("[%s] %s: %d frames, overlap %d", spec.name, sequence.name, len(sequence), overlap)
-            vo = SequentialDA3VO(backend, overlap=overlap)
+            vo = SequentialDA3VO(backend, overlap=overlap, keep_depth=bool(sequence.ref_sparse_depth))
             wall_s = run_sequence(vo, sequence.image_paths)
 
             traj = vo.trajectory_c2w()
@@ -110,6 +117,18 @@ def benchmark_model(args, model_name: str, sequences, out_dir: Path) -> List[dic
                 row["window"] = wm.to_dict() if wm else None
                 row["window_from_first"] = wm_first.to_dict() if wm_first else None
                 row["_aligned"] = align_trajectory(traj, sequence.ref_c2w)
+                frames = [(i, f) for i, f in vo.frames.items() if f.pose_c2w is not None]
+                dm = depth_metrics(
+                    [
+                        (f.depth, f.crop, sequence.ref_sparse_depth[i])
+                        for i, f in frames
+                        if i in sequence.ref_sparse_depth
+                    ]
+                )
+                row["depth"] = dm.to_dict() if dm else None
+                row["focal_err_percent"] = focal_error_percent(
+                    [(f.intrinsics_model, f.crop, sequence.ref_K[i]) for i, f in frames if i in sequence.ref_K]
+                )
             else:
                 row["_aligned"] = traj
 
@@ -143,21 +162,24 @@ def write_markdown(path: Path, rows: List[dict], args) -> None:
         "Window errors: DA3 relative pose between adjacent frames inside each window vs. the reference "
         "(scale-free, no chaining; same baseline for every N).",
         "ATE is RMSE of camera centres after Sim(3) alignment, as % of reference path length.",
+        "Depth: at the COLMAP sparse points, after a per-frame median scale. Focal: |f - f_ref| / f_ref.",
         "",
         "| sequence | model | N | windows | latency ms (mean / p90) | ms/frame | win rot err deg (median) "
-        "| win t-dir err deg (median) | ATE % | RPE rot deg | posed |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| win t-dir err deg (median) | ATE % | RPE rot deg | AbsRel | RMSE | δ1 | focal err % | posed |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for r in rows:
         tm = r.get("trajectory") or {}
         wm = r.get("window") or {}
+        dm = r.get("depth") or {}
         lines.append(
             f"| {r['sequence']} | {r['model']} | {r['num_frames_per_window']} | {r['num_windows']} "
             f"| {_fmt(r['latency_ms_mean'], '{:.1f}')} / {_fmt(r['latency_ms_p90'], '{:.1f}')} "
             f"| {_fmt(r['infer_ms_per_frame'], '{:.1f}')} "
             f"| {_fmt(wm.get('rot_err_median_deg'))} | {_fmt(wm.get('trans_dir_err_median_deg'))} "
             f"| {_fmt(tm.get('ate_rmse_percent'))} | {_fmt(tm.get('rpe_rot_mean_deg'))} "
-            f"| {r['num_posed']}/{r['num_frames']} |"
+            f"| {_fmt(dm.get('abs_rel'), '{:.3f}')} | {_fmt(dm.get('rmse'), '{:.3f}')} | {_fmt(dm.get('delta1'), '{:.3f}')} "
+            f"| {_fmt(r.get('focal_err_percent'))} | {r['num_posed']}/{r['num_frames']} |"
         )
     path.write_text("\n".join(lines) + "\n")
 
