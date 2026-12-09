@@ -76,7 +76,7 @@ def build_default_pipeline() -> DA3StreamingMappingPipeline:
         flow_processor=flow_processor,
         da3_client=da3_client,
         pose_graph_optimizer=pose_optimizer,
-        output_dir="output_da3_map",
+        output_dir="output/da3_map",
         window_size=10,
         da3_stride_new_keyframes=5,
         optimizer_num_chunks=3,
@@ -102,7 +102,7 @@ def build_sequential_pair_pipeline() -> DA3SequentialPairMappingPipeline:
         flow_processor=flow_processor,
         da3_client=da3_client,
         pose_graph_optimizer=pose_optimizer,
-        output_dir="output_da3_map_seq_pair",
+        output_dir="output/da3_map_seq_pair",
         optimizer_num_chunks=4,
         backend_queue_size=4,
     )

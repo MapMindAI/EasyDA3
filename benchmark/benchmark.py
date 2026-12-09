@@ -9,7 +9,7 @@ For each model and each sequence it runs SequentialDA3VO and records:
 
     python benchmark/benchmark.py --backend triton --triton-url localhost:8001 \
         --colmap-root /data/session_a --colmap-root /data/session_b --colmap-prefix front/ \
-        --models all --output-dir output_da3_vo_benchmark
+        --models all --output-dir output/da3_vo_benchmark
 
 Writes <output-dir>/results.json, results.md, and per-sequence trajectories / plots.
 """
@@ -168,7 +168,7 @@ def main() -> None:
     parser.add_argument("--models", nargs="+", default=["all"], help=f"'all' or any of {list_model_names()}")
     parser.add_argument("--overlap", type=int, default=1, help="Window overlap (capped at N-1 per model)")
     parser.add_argument("--warmup", type=int, default=3, help="Warm-up inferences per model")
-    parser.add_argument("--output-dir", default="output_da3_vo_benchmark")
+    parser.add_argument("--output-dir", default="output/da3_vo_benchmark")
     add_backend_args(parser)
     add_sequence_args(parser)
     args = parser.parse_args()

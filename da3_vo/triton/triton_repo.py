@@ -6,7 +6,7 @@ EasyTensorRT's own repository serves one DA3 variant at a time (`depthanything3_
     <output>/<model_name>/config.pbtxt
     <output>/<model_name>/1/<onnx file>  -> relative symlink into third_party/EasyTensorRT
 
-The symlinks are relative, so the repository works inside Docker as long as the whole EasyDA3 checkout is
+The symlinks are relative, so the repository works inside Docker as long as the whole repository checkout is
 mounted (run_triton_server.sh mounts it at /repo).
 """
 

@@ -18,9 +18,9 @@ the conflict when they do.
 5. **Destructive-action discipline.** No force-push, `git reset --hard`, branch deletion or `--no-verify` without
    explicit user confirmation in the session. In addition:
    - The DA3 `*.onnx` files live in the `third_party/EasyTensorRT` submodule (git-lfs). Don't modify or re-add
-     them here; write derived models to a git-ignored `output_*` folder. The VGGT-μ export
+     them here; write derived models under the git-ignored `output/`. The VGGT-μ export
      `vggt_mu/models/vggtmu.onnx` is tracked with git-lfs (`.gitattributes`).
-   - Never commit or overwrite anything under `data/` or the `output_*` folders unless the user asks: they hold
+   - Never commit or overwrite anything under `data/` or `output/` unless the user asks: they hold
      local datasets and results, not repo content.
 6. **Scope discipline.**
    - Keep a change within one application folder unless asked otherwise. Broad reshuffles ship as their own PR;
@@ -39,7 +39,8 @@ the conflict when they do.
 
 ## What this repo is
 
-EasyDA3 is a set of Python **clients** for DepthAnything3 (DA3). It contains no model code and no training code.
+EasyDeepVO is a set of Python **clients** for deep visual odometry models: DepthAnything3 (DA3) and VGGT-μ
+(`vggt_mu/`). It contains no model code and no training code.
 DA3 runs in a Triton Inference Server (built and served by [EasyTensorRT](https://github.com/MapMindAI/EasyTensorRT)),
 in-process with onnxruntime, or on the RDK X5 BPU; this repo prepares inputs, runs the model, and does geometry on
 the outputs.
@@ -77,11 +78,11 @@ then `./da3_vo/triton/run_triton_server.sh` serves every variant under its own n
 ## Running
 
 - SLAM demo: run from the repo root. It reads `data/AmsterdamMorningDrive/*.jpg` and writes
-  `output_da3_map_seq_pair/` (pair pipeline, current default in `main()`) or `output_da3_map/` (chunk pipeline).
+  `output/da3_map_seq_pair/` (pair pipeline, current default in `main()`) or `output/da3_map/` (chunk pipeline).
   Press `q` in the OpenCV window to quit.
 - MVS: see the commands in `README.md` / `da3_mvs/README.md`.
 
-`data/` and the `output_da3_map*` folders are git-ignored. Do not commit datasets or outputs.
+`data/` and `output/` are git-ignored. Do not commit datasets or outputs.
 
 ## Tests
 
@@ -159,5 +160,5 @@ change it rather than claiming it is verified.
 - `docs/architecture.md` – system design and data flow
 - `docs/data_formats.md` – coordinate conventions, Triton I/O, output files
 - `docs/development.md` – environment, tests, style, known gaps
-- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time), [VGGT-μ vs DA3](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---VGGT-mu-vs-DA3).
+- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Inference-Time), [VGGT-μ vs DA3](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-vs-DA3).
   Charts from `benchmark/plot_benchmark.py` go to the wiki's `images/`; don't commit them here.

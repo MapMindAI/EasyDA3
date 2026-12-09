@@ -1,7 +1,7 @@
 # Repository structure
 
 ```
-EasyDA3/
+EasyDeepVO/
 ├── README.md                  Project overview and quick start
 ├── AGENTS.md                  Guidance for coding agents (CLAUDE.md points here)
 ├── LICENSE
@@ -109,5 +109,5 @@ EasyDA3/
 
 ## Ignored / generated paths
 
-From `.gitignore`: `data/`, `output_da3_map/`, `output_da3_map_seq_pair/`, `output_da3_vo/`,
-`output_da3_vo_benchmark/`, `output_da3_rdk/`, `output/`, `da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.
+From `.gitignore`: `data/`, `output/` (every script's results, e.g. `output/da3_map/`, `output/da3_vo_benchmark/`),
+`da3_vo/triton/model_repository/` (generated), `log.txt`, `__pycache__`, `.code*`.

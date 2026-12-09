@@ -1,7 +1,7 @@
 """Run DA3-only VO (SequentialDA3VO) on one image sequence with one DA3 model.
 
     python da3_vo/scripts/run_vo.py --model da3_base_5 --backend triton --triton-url localhost:8001 \
-        --colmap-root /path/to/session --colmap-prefix front/ --output-dir output_da3_vo
+        --colmap-root /path/to/session --colmap-prefix front/ --output-dir output/da3_vo
 
 Writes trajectory.txt (TUM, camera-to-world), trajectory.png, and metrics.json when reference poses exist.
 """
@@ -56,7 +56,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--model", default=DEFAULT_MODEL, choices=list_model_names())
     parser.add_argument("--overlap", type=int, default=1, help="Frames shared between consecutive windows")
-    parser.add_argument("--output-dir", default="output_da3_vo")
+    parser.add_argument("--output-dir", default="output/da3_vo")
     add_backend_args(parser)
     add_sequence_args(parser)
     args = parser.parse_args()
