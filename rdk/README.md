@@ -60,6 +60,10 @@ python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
   --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
 ```
 
+Other input sizes: export first (`python da3_vo/scripts/export_onnx.py --model da3_small_5_448x252` writes
+`output_da3_onnx/`), then run steps 1–3 with that model. On the board 448×252 takes 3.1 s per call (−30%), same VO
+pose accuracy, depth AbsRel +7% ([wiki](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-RDK-X5-BPU#input-resolution-448252)).
+
 Build notes:
 
 - Calibration uses `max` with asymmetric activations, the method hb_mapper's default search picked for
