@@ -1,7 +1,7 @@
 """Compile a prepared DA3 ONNX (prepare_onnx.py) into an RDK X5 BPU model with hb_mapper makertbin.
 
-    python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
-        --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
+    python rdk/build_bpu_model.py --onnx output/da3_rdk/da3_small_5_bpu.onnx \
+        --calibration output/da3_rdk/calibration --output-dir output/da3_rdk/build_da3_small_5
 
 Writes <output-dir>/config.yaml and runs it with run_hb_mapper.py in the D-Robotics OpenExplorer image; the
 model lands in <output-dir>/out/<onnx stem>.bin. See rdk/README.md for build time and memory notes.

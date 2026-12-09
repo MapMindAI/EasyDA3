@@ -6,7 +6,7 @@ the official D-Robotics PTQ flow: OpenExplorer docker image + `hb_mapper makertb
 and the ViT samples in [rdk_model_zoo `rdk_x5`](https://github.com/D-Robotics/rdk_model_zoo/tree/rdk_x5/samples/vision)).
 
 Status: `da3_small_5` runs on the BPU at **4.4 s per call (1.1 s per VO frame)**, 3.8× faster than the board's
-CPU, with VO accuracy close to FP32 (table below). Results: [wiki](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-RDK-X5-BPU).
+CPU, with VO accuracy close to FP32 (table below). Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-RDK-X5-BPU).
 
 ## Why the ONNX needs rewriting
 
@@ -49,15 +49,15 @@ docker pull openexplorer/ai_toolchain_ubuntu_20_x5_cpu:v1.2.8
 
 # 1. rewrite the ONNX (and compare it with the original on 5 real frames)
 python rdk/prepare_onnx.py --model da3_small_5 --reference-view 0 \
-  --image-dir /data/seq/images/front --output output_da3_rdk/da3_small_5_bpu.onnx
+  --image-dir /data/seq/images/front --output output/da3_rdk/da3_small_5_bpu.onnx
 
 # 2. calibration windows, from sequences that are not in your evaluation set
-python rdk/prepare_calibration.py --model da3_small_5 --output output_da3_rdk/calibration \
+python rdk/prepare_calibration.py --model da3_small_5 --output output/da3_rdk/calibration \
   --image-dir /data/calib_a/images/front --image-dir /data/calib_b/images/front --windows-per-dir 10
 
 # 3. compile (writes config.yaml, runs hb_mapper makertbin in docker): ~6 min calibration, ~4.5 h O3 compile
-python rdk/build_bpu_model.py --onnx output_da3_rdk/da3_small_5_bpu.onnx \
-  --calibration output_da3_rdk/calibration --output-dir output_da3_rdk/build_da3_small_5
+python rdk/build_bpu_model.py --onnx output/da3_rdk/da3_small_5_bpu.onnx \
+  --calibration output/da3_rdk/calibration --output-dir output/da3_rdk/build_da3_small_5
 ```
 
 Build notes:

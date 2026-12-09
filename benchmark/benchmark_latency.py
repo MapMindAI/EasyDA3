@@ -4,7 +4,7 @@ Each model gets `--warmup` untimed calls, then `--repeats` timed calls on the sa
 Use it to compare compute cost across backends, e.g. CPU only:
 
     python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
-        --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
+        --image-dir /data/seq/images/front --output output/da3_vo_latency/cpu.json
 
 Per model it reports latency per call (N frames) and the VO cost per new frame with window overlap 1
 (latency / (N - 1)), which is what a sliding-window SequentialDA3VO pays per input frame.
@@ -52,7 +52,7 @@ def main() -> None:
     parser.add_argument("--image-dir", required=True, help="Folder with at least 10 sequential images")
     parser.add_argument("--warmup", type=int, default=1)
     parser.add_argument("--repeats", type=int, default=5)
-    parser.add_argument("--output", default="output_da3_vo_latency/latency.json")
+    parser.add_argument("--output", default="output/da3_vo_latency/latency.json")
     add_backend_args(parser)
     args = parser.parse_args()
 

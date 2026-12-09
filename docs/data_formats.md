@@ -49,7 +49,7 @@ Python return value of `DepthAnything3.run`:
 
 ## SLAM output folder
 
-Written by `da3_slam/streaming/storage.py` under `output_dir` (`output_da3_map/` or `output_da3_map_seq_pair/`):
+Written by `da3_slam/streaming/storage.py` under `output_dir` (`output/da3_map/` or `output/da3_map_seq_pair/`):
 
 ```
 <output_dir>/

@@ -1,6 +1,6 @@
 """Write calibration windows for hb_mapper: N consecutive frames, stacked as float32 raw [1, 3N, H, W] files.
 
-    python rdk/prepare_calibration.py --model da3_small_5 --output output_da3_rdk/calibration \
+    python rdk/prepare_calibration.py --model da3_small_5 --output output/da3_rdk/calibration \
         --image-dir /data/seq_a/images/front --image-dir /data/seq_b/images/front --windows-per-dir 10
 
 Frames are preprocessed exactly as `da3_vo` does at run time (center crop to the model aspect, resize, RGB / 255).

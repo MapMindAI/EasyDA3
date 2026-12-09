@@ -25,12 +25,12 @@ Two pipeline modes are available:
 1. `build_default_pipeline()`
 - DA3 runs on a 10-keyframe chunk.
 - Triggered every N new keyframes (default stride in code).
-- Output dir: `output_da3_map`.
+- Output dir: `output/da3_map`.
 
 2. `build_sequential_pair_pipeline()`
 - DA3 runs on each sequential keyframe pair `[k-1, k]`.
 - A new DA3 backend job is scheduled whenever optical flow promotes a keyframe.
-- Output dir: `output_da3_map_seq_pair`.
+- Output dir: `output/da3_map_seq_pair`.
 
 ## Run
 

@@ -39,7 +39,7 @@ def build_open3d_tsdf_from_saved_keyframes(
 
     Args:
         map_dir:
-            Path to output_da3_map directory containing manifest.json.
+            Path to output/da3_map directory containing manifest.json.
 
         output_mesh_path:
             Optional path to save extracted mesh, for example:
@@ -351,9 +351,9 @@ def _load_keyframe_rgbd_camera(
 # python da3_slam/open3d_tsdf.py
 if __name__ == "__main__":
     mesh, pcd, stats = build_open3d_tsdf_from_saved_keyframes(
-        map_dir="output_da3_map",
-        output_mesh_path="output_da3_map/tsdf_latest_mesh.ply",
-        output_pcd_path="output_da3_map/tsdf_latest_cloud.ply",
+        map_dir="output/da3_map",
+        output_mesh_path="output/da3_map/tsdf_latest_mesh.ply",
+        output_pcd_path="output/da3_map/tsdf_latest_cloud.ply",
         use_chunks=None,  # all chunks
         voxel_length=0.02,
         sdf_trunc=0.10,

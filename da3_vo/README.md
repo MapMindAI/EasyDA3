@@ -49,7 +49,7 @@ python da3_vo/scripts/run_vo.py --model da3_base_5 --triton-url localhost:8001 \
   `--colmap-prefix front/` selects one camera of a rig.
 - `--overlap K` frames shared by consecutive windows (default 1, so window stride = N - 1).
 
-Output in `output_da3_vo/<sequence>_<model>/`: `trajectory.txt` (TUM: `frame tx ty tz qx qy qz qw`, c2w),
+Output in `output/da3_vo/<sequence>_<model>/`: `trajectory.txt` (TUM: `frame tx ty tz qx qy qz qw`, c2w),
 `trajectory.png`, `metrics.json`.
 
 ## Benchmark all models
@@ -59,7 +59,7 @@ python benchmark/benchmark.py --models all --triton-url localhost:8001 \
   --colmap-root /data/seq_a --colmap-root /data/seq_b --colmap-prefix front/ --step 2 --max-frames 150
 ```
 
-Writes `output_da3_vo_benchmark/results.md`, `results.json`, and per-sequence trajectories and
+Writes `output/da3_vo_benchmark/results.md`, `results.json`, and per-sequence trajectories and
 `trajectories.png`. Metrics:
 
 | metric | meaning |
@@ -70,7 +70,7 @@ Writes `output_da3_vo_benchmark/results.md`, `results.json`, and per-sequence tr
 | ATE % | RMSE of camera centres after Sim(3) alignment, as % of reference path length: the chained trajectory |
 | RPE rot | mean per-step rotation error of the chained trajectory |
 
-The latest results are on the wiki: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy).
+The latest results are on the wiki: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Accuracy).
 
 ## Code
 
@@ -91,7 +91,7 @@ Tests: `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests`.
 
 ```bash
 python benchmark/benchmark_latency.py --backend onnxruntime --ort-providers CPUExecutionProvider \
-  --image-dir /data/seq/images/front --output output_da3_vo_latency/cpu.json
+  --image-dir /data/seq/images/front --output output/da3_vo_latency/cpu.json
 ```
 
 Time per stage (per image, cross-view, camera head, depth head) and per component (self-attention, cross-frame
@@ -99,13 +99,13 @@ attention, MLP, ...):
 
 ```bash
 python benchmark/profile_components.py --model da3_base_5 --providers CPUExecutionProvider \
-  --image-dir /data/seq/images/front --output output_da3_vo_profile/da3_base_5_cpu.json
+  --image-dir /data/seq/images/front --output output/da3_vo_profile/da3_base_5_cpu.json
 # or from a TensorRT engine profile (trtexec --profilingVerbosity=detailed --exportProfile --exportLayerInfo)
 python benchmark/profile_components.py --trt-profile profile.json --trt-layers layers.json \
-  --output output_da3_vo_profile/da3_base_5_trt_fp16.json
+  --output output/da3_vo_profile/da3_base_5_trt_fp16.json
 ```
 
-Results: [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time) on the wiki.
+Results: [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Inference-Time) on the wiki.
 
 ### Extending `DA3VOBase`
 

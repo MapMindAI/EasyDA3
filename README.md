@@ -1,6 +1,6 @@
-# Easy DA3
+# EasyDeepVO
 
-Python clients for DepthAnything3 (served by Triton): a real-time DA3 SLAM pipeline, a DA3-only VO, and an offline COLMAP-posed MVS pipeline.
+Python clients for deep visual odometry models: a real-time DA3 SLAM pipeline, a DA3-only VO, an offline COLMAP-posed DA3 MVS pipeline (DA3 served by Triton or onnxruntime), and a metric VO with VGGT-μ in onnxruntime.
 
 * Docs: [docs/](docs/README.md) — [repo structure](docs/repo_structure.md), [architecture](docs/architecture.md), [data formats](docs/data_formats.md), [development](docs/development.md)
 * Agent guide: [AGENTS.md](AGENTS.md)
@@ -65,13 +65,13 @@ python da3_vo/scripts/run_vo.py --model da3_base_5 --triton-url localhost:8001 -
 ```
 
 * RDK X5 BPU deployment (work in progress): [rdk/README.md](rdk/README.md)
-* [See detailed read me](da3_vo/README.md), benchmark results on the wiki: [accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy), [inference time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time)
+* [See detailed read me](da3_vo/README.md), benchmark results on the wiki: [accuracy](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Accuracy), [inference time](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Inference-Time)
 
 # VGGT-μ VO (ONNX)
 
 Metric visual odometry with [VGGT-μ](https://github.com/davnords/vggt-mu) exported to ONNX and run in onnxruntime,
 in fixed-N windows like the DA3-only VO. Faster and, with a 16:9 crop, more accurate than DA3 base on our sequences
-([benchmark](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---VGGT-mu-vs-DA3)).
+([benchmark](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-vs-DA3)).
 
 ```
 python vggt_mu/run_vggt_mu_onnx.py --image-dir /path/to/images --frames 5 --width 256 --height 144

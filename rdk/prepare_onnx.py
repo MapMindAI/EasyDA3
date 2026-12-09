@@ -1,7 +1,7 @@
 """Rewrite a DA3 ONNX export into an opset-11 ONNX that compiles for the RDK X5 BPU.
 
     python rdk/prepare_onnx.py --model da3_small_5 --reference-view 0 \
-        --image-dir /data/seq/images/front --output output_da3_rdk/da3_small_5_bpu.onnx
+        --image-dir /data/seq/images/front --output output/da3_rdk/da3_small_5_bpu.onnx
 
 With --image-dir it compares the outputs of the original and the rewritten model on N real frames.
 """

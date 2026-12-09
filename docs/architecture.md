@@ -7,7 +7,7 @@ flowchart LR
     subgraph EasyTensorRT["EasyTensorRT (separate repo)"]
         T[Triton server<br/>DA3 TensorRT plan]
     end
-    subgraph EasyDA3
+    subgraph EasyDeepVO
         S[da3_slam<br/>streaming VO / mapping]
         M[da3_mvs<br/>COLMAP-posed depth]
     end

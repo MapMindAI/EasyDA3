@@ -6,14 +6,14 @@ frames of the window (cross-frame / global attention, 1 x [N * (1 + P)] tokens).
 is read from the runtime input shape of its Q.K^T MatMul, not assumed.
 
     python benchmark/profile_components.py --model da3_base_5 \
-        --image-dir /data/seq/images/front --runs 5 --output output_da3_vo_profile/da3_base_5_cpu.json
+        --image-dir /data/seq/images/front --runs 5 --output output/da3_vo_profile/da3_base_5_cpu.json
 
 A TensorRT engine profiled with trtexec can be broken down the same way (see `profile_tensorrt`):
 
     trtexec --onnx=da3_base_5_504x280.onnx --fp16 --profilingVerbosity=detailed --separateProfileRun \\
         --exportProfile=profile.json --exportLayerInfo=layers.json
     python benchmark/profile_components.py --model da3_base_5 --trt-profile profile.json \\
-        --trt-layers layers.json --output output_da3_vo_profile/da3_base_5_trt_fp16.json
+        --trt-layers layers.json --output output/da3_vo_profile/da3_base_5_trt_fp16.json
 
 Every kernel is assigned to exactly one component by its ONNX node name; time that cannot be assigned is reported
 as "other", so the components always sum to the measured total.
@@ -558,7 +558,7 @@ def main() -> None:
     parser.add_argument(
         "--trt-layers", help="trtexec --exportLayerInfo json (built with --profilingVerbosity=detailed)"
     )
-    parser.add_argument("--output", default="output_da3_vo_profile/profile.json")
+    parser.add_argument("--output", default="output/da3_vo_profile/profile.json")
     args = parser.parse_args()
 
     if args.trt_profile:
