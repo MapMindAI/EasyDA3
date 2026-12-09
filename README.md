@@ -79,18 +79,6 @@ python vggt_mu/run_vggt_mu_onnx.py --image-dir /path/to/images --frames 5 --widt
 
 * [See detailed read me](vggt_mu/README.md)
 
-# VGGT-μ VO (ONNX)
-
-Metric visual odometry with [VGGT-μ](https://github.com/davnords/vggt-mu) exported to ONNX and run in onnxruntime,
-in fixed-N windows like the DA3-only VO. Faster and, with a 16:9 crop, more accurate than DA3 base on our sequences
-([benchmark](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---VGGT-mu-vs-DA3)).
-
-```
-python vggt_mu/run_vggt_mu_onnx.py --image-dir /path/to/images --frames 5 --width 256 --height 144
-```
-
-* [See detailed read me](vggt_mu/README.md)
-
 # DA3 MVS
 
 This project runs DepthAnything3 on multi-view image sets by using a COLMAP sparse reconstruction to get camera intrinsics and extrinsics, sending image chunks to a Triton inference server, and saving predicted depth maps, confidence maps, and visualizations. It can also fuse the predicted RGB-D results into a 3D mesh using Open3D TSDF. The main script is da3_client.py, which loads COLMAP data, chunks related views, prepares poses and resized camera parameters, runs Triton inference, rescales outputs, and writes results; optional mesh generation is done with fuse_rgbd_tsdf.py.
