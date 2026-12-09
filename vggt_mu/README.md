@@ -6,6 +6,7 @@ ONNX and run in onnxruntime. Benchmark against DA3: [wiki](https://github.com/Ma
 | File | What it does |
 | --- | --- |
 | `run_vggt_mu_onnx.py` | Runs a folder of images through the model in windows of N frames sharing one frame; writes a TUM trajectory in metres and per-frame intrinsics |
+| `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |
 | `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size, and checks it against PyTorch at several shapes |
 | `models/vggtmu.onnx` | The export (461 MiB, git-lfs) |
 
@@ -30,6 +31,20 @@ benchmark; 256x256 uses the full frame of square images) and run in windows of `
 
 Keep windows to about 32 frames or fewer: the exported global attention has no fused kernel, so its memory is
 quadratic in N x tokens per frame.
+
+## Localization benchmark
+
+```bash
+python vggt_mu/benchmark_localization.py --data-root ../data  # -> output/vggt_mu_localization/
+```
+
+Each query runs with the map frames retrieved for it (N varies per query), and their known poses place it in the
+world; the module docstring has the method. Methods: VGGT-μ at its metric scale (`vggt_metric`) or with the scale
+fitted to the map frames (`vggt_scaled`), the EdgeMap localizer, and the top-ranked map frame's pose (`top1`).
+Images are center-cropped to `--width` x `--height` (default 144x256, the 256x144 crop turned to portrait; 272x320
+keeps the dataset's 544x640 frames whole). Writes a CSV per pair and `summary.md` / `summary.json`: recall at
+0.25 m / 2°, 0.5 m / 5° and 1 m / 10° and median errors, per pair, per pair on the frames the localizer got right,
+and overall.
 
 ## Export
 

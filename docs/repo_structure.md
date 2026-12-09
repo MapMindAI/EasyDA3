@@ -71,6 +71,7 @@ EasyDeepVO/
 ├── vggt_mu/                   Metric VO with VGGT-μ in onnxruntime (needs the vggtmu package for its solver)
 │   ├── run_vggt_mu_onnx.py    CLI: image folder -> windows of N frames -> TUM trajectory + intrinsics.json
 │   ├── export_onnx.py         CLI: VGGT-μ network -> ONNX with dynamic frames and size, checked against PyTorch
+│   ├── benchmark_localization.py  CLI: query + retrieved map frames -> query pose, vs ground truth
 │   ├── models/vggtmu.onnx     The export (git-lfs)
 │   └── logging_utils.py       Same as da3_slam/logging_utils.py
 │

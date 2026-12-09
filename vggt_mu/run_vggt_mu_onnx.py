@@ -58,22 +58,13 @@ def window_ids(num_frames: int, n: int) -> list[list[int]]:
 
 
 class VGGTMuOnnx:
-    def __init__(
-        self, model_path: Path, num_frames: int, width: int, height: int, providers: list[str] | None = None
-    ) -> None:
+    def __init__(self, model_path: Path, width: int, height: int, providers: list[str] | None = None) -> None:
         available = ort.get_available_providers()
         providers = providers or [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in available]
         self.session = ort.InferenceSession(str(model_path), providers=providers)
-        self.num_frames, self.width, self.height = num_frames, width, height
+        self.width, self.height = width, height
         self.output_names = [o.name for o in self.session.get_outputs()]
-        logger.info(
-            "Loaded %s with %s; windows of %d frames at %dx%d",
-            model_path.name,
-            self.session.get_providers(),
-            num_frames,
-            width,
-            height,
-        )
+        logger.info("Loaded %s with %s; input %dx%d", model_path.name, self.session.get_providers(), width, height)
 
     def predict(self, images: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """(N, 3, H, W) images -> (N, 4, 4) camera-to-world poses in metres, first camera at the identity, and
@@ -86,12 +77,13 @@ class VGGTMuOnnx:
         w2c[:, :3, 3] *= float(out["log_scale"].exp()[0])
         return np.linalg.inv(w2c), intrinsics[0].double().numpy()
 
-    def run(self, image_paths: list[Path]) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
-        """Camera-to-world poses and original-pixel intrinsics of every frame, keyed by frame index."""
-        if len(image_paths) < self.num_frames:
-            raise ValueError(f"need at least {self.num_frames} frames, got {len(image_paths)}")
+    def run(self, image_paths: list[Path], num_frames: int) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
+        """Camera-to-world poses and original-pixel intrinsics of every frame, keyed by frame index, from windows
+        of num_frames frames."""
+        if len(image_paths) < num_frames:
+            raise ValueError(f"need at least {num_frames} frames, got {len(image_paths)}")
         poses_c2w, intrinsics, loaded = {}, {}, {}  # loaded: (image, to_original) of the current window only
-        windows = window_ids(len(image_paths), self.num_frames)
+        windows = window_ids(len(image_paths), num_frames)
         start = time.perf_counter()
         for ids in windows:
             loaded = {
@@ -139,8 +131,8 @@ def main():
     paths = sorted(p for p in args.image_dir.iterdir() if p.suffix.lower() in IMAGE_SUFFIXES)[:: args.step][
         : args.max_frames
     ]
-    model = VGGTMuOnnx(args.model, args.frames, args.width, args.height, args.providers)
-    poses_c2w, intrinsics = model.run(paths)
+    model = VGGTMuOnnx(args.model, args.width, args.height, args.providers)
+    poses_c2w, intrinsics = model.run(paths, args.frames)
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
     trajectory_path = args.output_dir / "trajectory_tum.txt"
