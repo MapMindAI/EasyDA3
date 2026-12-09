@@ -13,5 +13,6 @@ Usage guides for each application:
 - [DA3 SLAM](../da3_slam/README.md)
 - [DA3 MVS](../da3_mvs/README.md)
 - [DA3 VO](../da3_vo/README.md)
+- [VGGT-μ VO (ONNX)](../vggt_mu/README.md)
 
 Agent-oriented summary: [AGENTS.md](../AGENTS.md).

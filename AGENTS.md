@@ -18,7 +18,8 @@ the conflict when they do.
 5. **Destructive-action discipline.** No force-push, `git reset --hard`, branch deletion or `--no-verify` without
    explicit user confirmation in the session. In addition:
    - The DA3 `*.onnx` files live in the `third_party/EasyTensorRT` submodule (git-lfs). Don't modify or re-add
-     them here; write derived models to a git-ignored `output_*` folder.
+     them here; write derived models to a git-ignored `output_*` folder. The VGGT-μ export
+     `vggt_mu/models/vggtmu.onnx` is tracked with git-lfs (`.gitattributes`).
    - Never commit or overwrite anything under `data/` or the `output_*` folders unless the user asks: they hold
      local datasets and results, not repo content.
 6. **Scope discipline.**
@@ -43,7 +44,7 @@ DA3 runs in a Triton Inference Server (built and served by [EasyTensorRT](https:
 in-process with onnxruntime, or on the RDK X5 BPU; this repo prepares inputs, runs the model, and does geometry on
 the outputs.
 
-Three independent applications, plus the `benchmark/` and `rdk/` scripts for `da3_vo`:
+Four independent applications, plus the `benchmark/` and `rdk/` scripts for `da3_vo`:
 
 | Folder | What it does | Entry point |
 | --- | --- | --- |
@@ -52,6 +53,7 @@ Three independent applications, plus the `benchmark/` and `rdk/` scripts for `da
 | `da3_vo/` | DA3-only VO: sliding windows of N frames through a fixed-N ONNX model, chained by shared frames | `python da3_vo/scripts/run_vo.py ...` |
 | `benchmark/` | DA3 model benchmarks for `da3_vo`: VO accuracy, latency, per-part profile, charts | `python benchmark/benchmark.py ...` |
 | `rdk/` | Compile the `da3_vo` DA3 models for the RDK X5 BPU (ONNX rewrites, calibration, `hb_mapper` in docker) | `python rdk/prepare_onnx.py ...` |
+| `vggt_mu/` | Metric VO with VGGT-μ (not DA3) exported to ONNX: windows of N frames in onnxruntime, vggt-mu's pose solver | `python vggt_mu/run_vggt_mu_onnx.py ...` |
 
 The application folders do **not** import from each other (exception: `da3_vo/evaluation/datasets.py` reuses
 `da3_mvs/colmap_loader.py` through `sys.path`). Read `docs/repo_structure.md` for a file-by-file map and
@@ -151,10 +153,11 @@ change it rather than claiming it is verified.
 - `README.md` – project overview and quick start
 - `da3_slam/README.md`, `da3_mvs/README.md`, `da3_vo/README.md` – per-application usage
 - `benchmark/README.md`, `rdk/README.md` – DA3 benchmarks; RDK X5 BPU deployment
+- `vggt_mu/README.md` – VGGT-μ ONNX export and VO
 - `docs/README.md` – index of the docs below
 - `docs/repo_structure.md` – directory and file map
 - `docs/architecture.md` – system design and data flow
 - `docs/data_formats.md` – coordinate conventions, Triton I/O, output files
 - `docs/development.md` – environment, tests, style, known gaps
-- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time).
+- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---DA3-VO-Inference-Time), [VGGT-μ vs DA3](https://github.com/MapMindAI/EasyDA3/wiki/Benchmark---VGGT-mu-vs-DA3).
   Charts from `benchmark/plot_benchmark.py` go to the wiki's `images/`; don't commit them here.

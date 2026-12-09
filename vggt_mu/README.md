@@ -1,0 +1,51 @@
+# vggt_mu
+
+Metric visual odometry with [VGGT-μ](https://github.com/davnords/vggt-mu) (120M parameters, pose-only) exported to
+ONNX and run in onnxruntime. Benchmark against DA3: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-vs-DA3).
+
+| File | What it does |
+| --- | --- |
+| `run_vggt_mu_onnx.py` | Runs a folder of images through the model in windows of N frames sharing one frame; writes a TUM trajectory in metres and per-frame intrinsics |
+| `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size, and checks it against PyTorch at several shapes |
+| `models/vggtmu.onnx` | The export (461 MiB, git-lfs) |
+
+The ONNX graph is the network only (encoder, looped trunk, heads, fp32) and takes `images` (1, N, 3, H, W) in
+[0, 1], with H and W multiples of 16. The pose solver stays in Python and comes from the `vggtmu` package, so
+running needs onnxruntime, torch, scipy and vggt-mu:
+
+```bash
+pip install onnxruntime-gpu  # or onnxruntime
+git clone https://github.com/davnords/vggt-mu && export PYTHONPATH=$PWD/vggt-mu/src
+```
+
+## Run
+
+```bash
+python vggt_mu/run_vggt_mu_onnx.py --image-dir /path/to/images --output-dir output/vggt_mu
+```
+
+Images are center-cropped to `--width` x `--height` (default 256x144, the most accurate windowed setup in the
+benchmark; 256x256 uses the full frame of square images) and run in windows of `--frames` (default 5). `--step`,
+`--max-frames` and `--providers` select frames and onnxruntime providers.
+
+Keep windows to about 32 frames or fewer: the exported global attention has no fused kernel, so its memory is
+quadratic in N x tokens per frame.
+
+## Export
+
+```bash
+python vggt_mu/export_onnx.py  # -> vggt_mu/models/vggtmu.onnx
+```
+
+The export check feeds random images, which amplify fp32 rounding: expect differences up to about 1e-2 of an
+output's range there, against about 1e-6 on real images.
+
+## ONNX vs PyTorch
+
+Same poses as the PyTorch model (ATE equal to 3 decimals), 2-13% faster on GPU and up to 1.5x on CPU:
+[wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-vs-DA3#onnx-vs-pytorch).
+
+## License
+
+VGGT-μ is MIT (Copyright (c) 2026 David Nordström). Its DINOv3 encoder weights, included in the ONNX file, are
+under the [DINOv3 License](https://ai.meta.com/resources/models-and-libraries/dinov3-license/).
