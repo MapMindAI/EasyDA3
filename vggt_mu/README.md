@@ -7,7 +7,7 @@ ONNX and run in onnxruntime. Benchmark against DA3: [wiki](https://github.com/Ma
 | --- | --- |
 | `run_vggt_mu_onnx.py` | Runs a folder of images through the model in windows of N frames sharing one frame; writes a TUM trajectory in metres and per-frame intrinsics |
 | `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |
-| `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size, and checks it against PyTorch at several shapes |
+| `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size and optional known poses and focal lengths, and checks it against PyTorch at several shapes |
 | `models/vggtmu.onnx` | The export (461 MiB, git-lfs) |
 
 The ONNX graph is the network only (encoder, looped trunk, heads, fp32) and takes `images` (1, N, 3, H, W) in
@@ -38,14 +38,24 @@ quadratic in N x tokens per frame.
 python vggt_mu/benchmark_localization.py --data-root ../data  # -> output/vggt_mu_localization/
 ```
 
-Each query runs with the map frames retrieved for it (N varies per query), and their known poses place it in the
-world; the module docstring has the method. Methods: VGGT-μ with the scale fitted to the map frames
-(`vggt_scaled`; the model's own metric scale was 1.5x off indoors), the EdgeMap localizer, and the top-ranked map
-frame's pose (`top1`).
+Each query runs with the map frames retrieved for it (N varies per query); the module docstring has the method.
+`--conditioning` sets what the model gets besides the images:
+- `none` (default): nothing. The map poses then place the query in the world, at the scale fitted to the map
+  frames (the model's own metric scale was 1.5x off indoors).
+- `focals`, `poses` or `poses+focals`: the metric map poses and/or the focal lengths of all images, as in vggt-mu's
+  localization protocol. With poses the model returns the query pose in the map frame. The query's pose is never
+  given.
+
+Methods: VGGT-μ (`vggt_mu`), the EdgeMap localizer, and the top-ranked map frame's pose (`top1`).
 Images are center-cropped to `--width` x `--height` (default 144x256, the 256x144 crop turned to portrait; 224x256
-was more accurate on 544x640 frames, and 272x320 keeps them whole). Writes a CSV per pair and `summary.md` / `summary.json`: recall at
-0.25 m / 2°, 0.5 m / 5° and 1 m / 10° and median errors, per pair, per pair on the frames the localizer got right,
-and overall. Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-Localization).
+was more accurate on 544x640 frames, and 272x320 keeps them whole). Writes:
+- a CSV per pair, with the errors and the VGGT-μ query pose of each query;
+- `<pair>/<query frame>.npz`, the network outputs for fusion:
+  - the poses and focal lengths given and predicted;
+  - the relative poses, with their confidences and 6x6 information matrices;
+  - the metric scale;
+- `summary.md` / `summary.json`: recall at 0.25 m / 2°, 0.5 m / 5° and 1 m / 10° and median errors, per pair, per
+  pair on the frames the localizer got right, and overall. Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-Localization).
 
 ## Export
 
@@ -53,6 +63,8 @@ and overall. Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchm
 python vggt_mu/export_onnx.py  # -> vggt_mu/models/vggtmu.onnx
 ```
 
+The ONNX inputs are the images and vggt-mu's optional conditioning on known poses and focal lengths, as tensors:
+all zeros means none (`conditioning_inputs` in `run_vggt_mu_onnx.py`).
 The export check feeds random images, which amplify fp32 rounding: expect differences up to about 1e-2 of an
 output's range there, against about 1e-6 on real images.
 
