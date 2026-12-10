@@ -1,6 +1,7 @@
 opencv-python
-gtsam
-pytest
-tritonclient[all]
 numpy
+scipy
 matplotlib
+onnxruntime
+torch
+pytest
