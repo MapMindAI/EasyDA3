@@ -1,7 +1,7 @@
 """How well VGGT-μ's confidence and covariance of the query pose predict its localization error.
 
 Reads the per-query JSON files of `benchmark_localization.py` and checks the query pose against the ground truth,
-with single-edge and multi-edge covariances and, as its confidence, the highest selected query-edge confidence. Each check also runs on
+with its fused covariance and, as its confidence, the highest map-to-query edge confidence. Each check also runs on
 the queries above the solver's confidence threshold, and the whitened-error plot shows only those. Writes
 summary.json, summary.md and the figures to --output-dir.
 """
@@ -60,64 +60,26 @@ def predicted_sigma(covariance: np.ndarray, block: slice) -> np.ndarray:
 
 
 def load_estimates(results_dir: Path) -> dict[str, np.ndarray]:
-    """Load localization errors, single/multi-edge covariances and selected-edge confidence."""
+    """The error vector, covariance and confidence of every query."""
     paths = sorted(results_dir.glob("*/*.json"))
-    if not paths:
-        raise ValueError(f"No per-query JSON files found under {results_dir}")
-    with ThreadPoolExecutor(16) as pool:
+    with ThreadPoolExecutor(16) as pool:  # overlaps the network file system's latency
         texts = list(pool.map(Path.read_text, paths))
-    query_poses, ground_truth, single_covariance, multi_covariance, confidence = [], [], [], [], []
+    columns = {"query_c2w": [], "gt_c2w": [], "covariance": [], "confidence": []}
     for text in texts:
         outputs = json.loads(text)
         query = outputs["query_index"]
-        query_poses.append(outputs["query_c2w"])
-        ground_truth.append(outputs["gt_c2w"])
-        multi_covariance.append(outputs.get("query_covariance_multi", outputs["query_covariance"]))
-        single_covariance.append(outputs.get("query_covariance_single", outputs.get("query_covariance_multi", outputs["query_covariance"])))
-        if "query_covariance_edge_confidence" in outputs:
-            confidence.append(max(outputs["query_covariance_edge_confidence"]))
-        else:
-            matrix = np.asarray(outputs["relative_confidence"])
-            confidence.append(max(np.max(np.delete(matrix[:, query], query)), np.max(np.delete(matrix[query], query))))
-    estimate = np.asarray(query_poses)
-    truth = np.asarray(ground_truth)
-    covariance_multi = np.asarray(multi_covariance)
+        confidence = np.delete(np.asarray(outputs["relative_confidence"])[:, query], query)
+        columns["query_c2w"].append(outputs["query_c2w"])
+        columns["gt_c2w"].append(outputs["gt_c2w"])
+        columns["covariance"].append(outputs["query_covariance"])
+        columns["confidence"].append(confidence.max())
+    arrays = {key: np.array(values) for key, values in columns.items()}
     return {
-        "error": pose_error_vector(estimate, truth),
-        "covariance": covariance_multi,
-        "covariance_single": np.asarray(single_covariance),
-        "covariance_multi": covariance_multi,
-        "confidence": np.asarray(confidence),
+        "error": pose_error_vector(arrays["query_c2w"], arrays["gt_c2w"]),
+        "covariance": arrays["covariance"],
+        "confidence": arrays["confidence"],
     }
 
-
-def calibration_factors(estimates: dict[str, np.ndarray]) -> dict[str, float]:
-    """Robust per-block scale factors; estimate on confident queries when available."""
-    mask = estimates["confidence"] > SOLVER_CONFIDENCE
-    if not mask.any():
-        mask = np.ones(len(estimates["error"]), dtype=bool)
-    error = estimates["error"][mask]
-    covariance = estimates["covariance_multi"][mask]
-    centre_nis = mahalanobis_squared(error, covariance, CENTRE)
-    rotation_nis = mahalanobis_squared(error, covariance, ROTATION)
-    return {
-        "centre": float(np.median(centre_nis) / chi2.median(3)),
-        "rotation": float(np.median(rotation_nis) / chi2.median(3)),
-    }
-
-
-def apply_calibration(covariance: np.ndarray, factors: dict[str, float]) -> np.ndarray:
-    scale = np.diag([np.sqrt(factors["centre"])] * 3 + [np.sqrt(factors["rotation"])] * 3)
-    return scale @ covariance @ scale.T
-
-
-def covariance_view(estimates: dict[str, np.ndarray], method: str) -> dict[str, np.ndarray]:
-    covariance = {
-        "single": estimates["covariance_single"],
-        "multi": estimates["covariance_multi"],
-        "calibrated": estimates["covariance_calibrated"],
-    }[method]
-    return {"error": estimates["error"], "confidence": estimates["confidence"], "covariance": covariance}
 
 def subsets(estimates: dict[str, np.ndarray]) -> dict[str, dict[str, np.ndarray]]:
     selected = estimates["confidence"] > SOLVER_CONFIDENCE
@@ -175,45 +137,13 @@ def summarize(estimates: dict[str, np.ndarray]) -> dict:
             spearmanr(predicted_sigma(covariance, block), magnitude).statistic
         )
     summary["confidence_bins"] = confidence_bins
-    summary["coverage"] = {subset: coverage(selected) for subset, selected in subsets(covariance_view(estimates, "multi")).items()}
-    summary["covariance_comparison"] = {
-        method: {
-            subset: coverage(selected)
-            for subset, selected in subsets(covariance_view(estimates, method)).items()
-        }
-        for method in ("single", "multi", "calibrated")
-    }
-    summary["calibration_factors"] = estimates["calibration_factors"]
-    summary["calibration_source"] = estimates["calibration_source"]
+    summary["coverage"] = {subset: coverage(selected) for subset, selected in subsets(estimates).items()}
     return summary
+
 
 def markdown(summary: dict) -> str:
     lines = [
-        f"{summary['count']} queries; confidence is the maximum confidence of the selected query edges.",
-        f"Calibration source: {summary['calibration_source']}.",
-        "",
-        "## Empirical covariance calibration factors",
-        "",
-        "| Centre scale | Rotation scale |",
-        "| ---: | ---: |",
-        f"| {summary['calibration_factors']['centre']:.3f} | {summary['calibration_factors']['rotation']:.3f} |",
-        "",
-        "The calibrated covariance applies these block scales to the multi-edge covariance. In-sample factors are diagnostic only; use a held-out sequence for production calibration.",
-        "",
-        "## Covariance comparison",
-        "",
-        "| Method | Subset | Block | 68.3% | 95% | 99% | Median NIS / expected |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: |",
-    ]
-    for method, subsets_result in summary["covariance_comparison"].items():
-        for subset, blocks in subsets_result.items():
-            for block, values in blocks.items():
-                lines.append(
-                    f"| {method} | {subset} | {block} | "
-                    + " | ".join(f"{100 * values[f'within_{level:g}']:.1f}%" for level in COVERAGE_LEVELS)
-                    + f" | {values['median_squared_over_expected']:.2f} |"
-                )
-    lines += [
+        f"{summary['count']} queries; confidence: the highest map-to-query edge confidence.",
         "",
         "## Confidence vs error (Spearman rank correlation; negative = higher confidence, lower error)",
         "",
@@ -239,7 +169,22 @@ def markdown(summary: dict) -> str:
             f"{row['median_rotation_deg']:.2f} | {100 * row['within_0.25m_2deg']:.1f}% | "
             f"{row['median_predicted_sigma_m']:.3f} | {100 * row['centre_within_0.95']:.1f}% |"
         )
+    lines += [
+        "",
+        "## Ground truth inside the covariance (fraction with e^T Σ^-1 e below the chi-squared quantile)",
+        "",
+        "| Subset | Block | 68.3% | 95% | 99% | median e^T Σ^-1 e / expected |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
+    ]
+    for subset, blocks in summary["coverage"].items():
+        for block, values in blocks.items():
+            lines.append(
+                f"| {subset} | {block} | "
+                + " | ".join(f"{100 * values[f'within_{level:g}']:.1f}%" for level in COVERAGE_LEVELS)
+                + f" | {values['median_squared_over_expected']:.1f} |"
+            )
     return "\n".join(lines) + "\n"
+
 
 def style(axis: plt.Axes) -> None:
     axis.grid(color=GRID, linewidth=0.8)
@@ -290,26 +235,24 @@ def plot_confidence(estimates: dict[str, np.ndarray], path: Path) -> None:
 def plot_calibration(estimates: dict[str, np.ndarray], path: Path) -> None:
     figure, axes = plt.subplots(1, 3, figsize=(12, 4), constrained_layout=True)
     for axis, (name, (block, dof)) in zip(axes, BLOCKS.items()):
-        for method in ("single", "multi", "calibrated"):
-            view = covariance_view(estimates, method)
-            for subset, selected in subsets(view).items():
-                squared = np.sort(mahalanobis_squared(selected["error"], selected["covariance"], block))
-                axis.plot(
-                    chi2.cdf(squared, dof),
-                    np.arange(1, len(squared) + 1) / len(squared),
-                    color={"single": BLUE, "multi": ORANGE, "calibrated": AQUA}[method],
-                    linewidth=2,
-                    linestyle="-" if subset == "all" else "--",
-                    label=f"{method}: {subset}",
-                )
+        for (subset, selected), color in zip(subsets(estimates).items(), (BLUE, ORANGE)):
+            squared = np.sort(mahalanobis_squared(selected["error"], selected["covariance"], block))
+            axis.plot(
+                chi2.cdf(squared, dof),
+                np.arange(1, len(squared) + 1) / len(squared),
+                color=color,
+                linewidth=2,
+                label=subset,
+            )
         axis.plot([0, 1], [0, 1], color=TEXT_SECONDARY, linewidth=1, linestyle="--", label="calibrated")
         axis.set_xlabel(f"chi-squared CDF of e^T Σ^-1 e ({dof} dof)", fontsize=9)
         axis.set_ylabel("fraction of queries", fontsize=9)
         axis.set_title(name, fontsize=10, loc="left")
         axis.set_aspect("equal")
         style(axis)
-        axis.legend(fontsize=6, frameon=False, loc="upper left")
-    save(figure, "Single-edge, multi-edge and calibrated covariance coverage", path)
+        axis.legend(fontsize=8, frameon=False, loc="upper left")
+    save(figure, "Query covariance calibration (on the diagonal if calibrated; below it if overconfident)", path)
+
 
 def plot_whitened(estimates: dict[str, np.ndarray], path: Path) -> None:
     """Errors whitened by their covariance block, three 2D projections per block, coloured by the raw error. If
@@ -352,7 +295,7 @@ def plot_whitened(estimates: dict[str, np.ndarray], path: Path) -> None:
         figure.colorbar(scatter, ax=axes[row], shrink=0.8, label=f"{name} error ({unit})")
     save(
         figure,
-        f"Ground truth in the calibrated multi-edge covariance, {CONFIDENT}: error whitened by Σ^-1/2",
+        f"Ground truth in the query covariance, {CONFIDENT}: error whitened by Σ^-1/2 (unit circle = 1σ)",
         path,
     )
 
@@ -360,29 +303,19 @@ def plot_whitened(estimates: dict[str, np.ndarray], path: Path) -> None:
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("results_dir", type=Path, help="Output folder of benchmark_localization.py")
-    parser.add_argument("--calibration-results-dir", type=Path, help="Optional held-out calibration run")
     parser.add_argument("--output-dir", type=Path, default=Path("output/vggt_mu_localization_uncertainty"))
     args = parser.parse_args()
     configure_logging()
     args.output_dir.mkdir(parents=True, exist_ok=True)
     estimates = load_estimates(args.results_dir)
-    if args.calibration_results_dir:
-        calibration_data = load_estimates(args.calibration_results_dir)
-        factors = calibration_factors(calibration_data)
-        estimates["calibration_source"] = f"held-out calibration run: {args.calibration_results_dir}"
-    else:
-        factors = calibration_factors(estimates)
-        estimates["calibration_source"] = "in-sample diagnostic; use --calibration-results-dir for held-out calibration"
-    estimates["calibration_factors"] = factors
-    estimates["covariance_calibrated"] = apply_calibration(estimates["covariance_multi"], factors)
-    estimates["covariance"] = estimates["covariance_multi"]
     summary = summarize(estimates)
     (args.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     (args.output_dir / "summary.md").write_text(markdown(summary))
     plot_confidence(estimates, args.output_dir / "confidence_vs_error.png")
-    plot_calibration(estimates, args.output_dir / "covariance_comparison.png")
-    plot_whitened(covariance_view(estimates, "calibrated"), args.output_dir / "whitened_error_calibrated.png")
-    logger.info("Wrote covariance comparison to %s", args.output_dir)
+    plot_calibration(estimates, args.output_dir / "covariance_calibration.png")
+    plot_whitened(subsets(estimates)[CONFIDENT], args.output_dir / "whitened_error.png")
+    logger.info("Wrote %s", args.output_dir)
+
 
 if __name__ == "__main__":
     main()

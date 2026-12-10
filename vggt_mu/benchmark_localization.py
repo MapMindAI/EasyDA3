@@ -42,7 +42,7 @@ from vggtmu.conditioning import build_conditioning
 from vggtmu.geometry import encoding_to_hmat, information_matrix
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from common.geometry import align_to_map, query_covariances_from_solver_edges, relative_to_map_covariance  # noqa: E402
+from common.geometry import align_to_map, fuse_covariances, relative_to_map_covariance  # noqa: E402
 
 try:
     from .logging_utils import configure_logging, get_logger
@@ -67,23 +67,22 @@ def map_frame_outputs(
     translation_unit_m: float,
     query: int,
 ) -> dict[str, np.ndarray]:
-    """The network's relative poses and map-frame covariances, plus solver-consistent query covariance estimates."""
+    """The network's (N, N) relative poses and 6x6 information matrices in metres and in the map frame (see
+    relative_to_map_covariance). query_covariance fuses the map-to-query edges kept by vggt-mu's solver as if they were
+    independent."""
     relative_pose = encoding_to_hmat(torch.from_numpy(relative_pose_encoding).double()).numpy()
     relative_pose[..., :3, 3] *= translation_unit_m
     relative_covariance = relative_to_map_covariance(anchor_c2w, relative_information, translation_unit_m)
-    query_covariance = query_covariances_from_solver_edges(
-        anchor_c2w, relative_information, relative_confidence, translation_unit_m, query, SOLVER_CONFIDENCE
-    )
+    to_query = np.delete(np.arange(len(anchor_c2w)), query)
+    kept = to_query[relative_confidence[to_query, query] > SOLVER_CONFIDENCE]
+    if not len(kept):
+        kept = to_query[[np.argmax(relative_confidence[to_query, query])]]
     return {
         "relative_pose": relative_pose,
         "relative_covariance": relative_covariance,
-        "query_covariance": query_covariance["multi"],
-        "query_covariance_single": query_covariance["single"],
-        "query_covariance_multi": query_covariance["multi"],
-        "query_covariance_edge_pairs": query_covariance["edge_pairs"],
-        "query_covariance_edge_confidence": query_covariance["edge_confidence"],
-        "query_translation_edge_pairs": query_covariance["translation_edge_pairs"],
+        "query_covariance": fuse_covariances(relative_covariance[kept, query]),
     }
+
 
 def pose_error(estimate_c2w: np.ndarray | None, gt_c2w: np.ndarray) -> tuple[float, float]:
     """(translation metres, rotation degrees); infinite when there is no estimate."""

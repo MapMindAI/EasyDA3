@@ -6,7 +6,8 @@ ONNX and run in onnxruntime. Benchmark against DA3: [wiki](https://github.com/Ma
 | File | What it does |
 | --- | --- |
 | `run_vggt_mu_onnx.py` | Runs a folder of images through the model in windows of N frames sharing one frame; writes a TUM trajectory in metres and per-frame intrinsics |
-| `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |\n| `analyze_localization_uncertainty.py` | Compares single-edge, multi-edge and calibrated query-pose covariance against ground truth |
+| `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |
+| `analyze_localization_uncertainty.py` | Compares single-edge, multi-edge and calibrated query-pose covariance against ground truth |
 | `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size and optional known poses and focal lengths, and checks it against PyTorch at several shapes |
 | `models/vggtmu.onnx` | The export (461 MiB, git-lfs) |
 
