@@ -11,6 +11,7 @@ diagonal is set to the values the original leaves there (identity pose, zero inf
 
 import argparse
 import math
+import sys
 from pathlib import Path
 from unittest import mock
 
@@ -24,11 +25,12 @@ from vggtmu.conditioning import Conditioning, build_conditioning
 from vggtmu.dinov3 import DINOv3
 from vggtmu.layers import RopeEmbedding
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.logging_utils import configure_logging, get_logger  # noqa: E402
+
 try:
-    from .logging_utils import configure_logging, get_logger
     from .run_vggt_mu_onnx import conditioning_inputs
 except ImportError:
-    from logging_utils import configure_logging, get_logger
     from run_vggt_mu_onnx import conditioning_inputs
 
 logger = get_logger(__name__)

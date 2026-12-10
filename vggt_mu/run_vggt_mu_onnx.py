@@ -10,6 +10,7 @@ intrinsics of each frame in the pixels of the original image.
 
 import argparse
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -21,10 +22,8 @@ from vggtmu.conditioning import MIN_SCALE, Conditioning, fix_known_edges
 from vggtmu.geometry import encoding_to_camera, mat_to_quat
 from vggtmu.solver import solve
 
-try:
-    from .logging_utils import configure_logging, get_logger
-except ImportError:
-    from logging_utils import configure_logging, get_logger
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.logging_utils import configure_logging, get_logger  # noqa: E402
 
 logger = get_logger(__name__)
 
@@ -69,6 +68,25 @@ def conditioning_inputs(cond: Conditioning) -> dict[str, np.ndarray]:
     }
 
 
+def solve_window(
+    out: dict[str, torch.Tensor], image_hw: tuple[int, int], cond: Conditioning, poses_w2c: torch.Tensor | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Network outputs of one window -> (N, 4, 4) camera-to-world poses and (N, 3, 3) intrinsics, as
+    VGGTMuOnnx.predict returns them."""
+    known_poses = bool(cond.pose_mask.any())
+    extrinsics, intrinsics = encoding_to_camera(
+        solve(fix_known_edges(out, cond) if known_poses else out, "averaging"), image_hw
+    )
+    if known_poses:
+        extrinsics, scale = cond.to_input_frame(extrinsics, poses_w2c), 1.0
+    else:
+        scale = float(out["log_scale"].exp()[0])
+    w2c = np.tile(np.eye(4), (extrinsics.shape[1], 1, 1))
+    w2c[:, :3, :4] = extrinsics[0].double().numpy()
+    w2c[:, :3, 3] *= scale
+    return np.linalg.inv(w2c), intrinsics[0].double().numpy()
+
+
 class VGGTMuOnnx:
     def __init__(self, model_path: Path, width: int, height: int, providers: list[str] | None = None) -> None:
         available = ort.get_available_providers()
@@ -88,18 +106,8 @@ class VGGTMuOnnx:
         cond = cond or Conditioning.empty(1, len(images))
         values = self.session.run(None, {"images": images[None], **conditioning_inputs(cond)})
         out = {name: torch.from_numpy(value) for name, value in zip(self.output_names, values)}
-        known_poses = bool(cond.pose_mask.any())
-        extrinsics, intrinsics = encoding_to_camera(
-            solve(fix_known_edges(out, cond) if known_poses else out, "averaging"), images.shape[-2:]
-        )
-        if known_poses:
-            extrinsics, scale = cond.to_input_frame(extrinsics, poses_w2c), 1.0
-        else:
-            scale = float(out["log_scale"].exp()[0])
-        w2c = np.tile(np.eye(4), (len(images), 1, 1))
-        w2c[:, :3, :4] = extrinsics[0].double().numpy()
-        w2c[:, :3, 3] *= scale
-        return np.linalg.inv(w2c), intrinsics[0].double().numpy(), {k: v.numpy() for k, v in out.items()}
+        poses_c2w, intrinsics = solve_window(out, images.shape[-2:], cond, poses_w2c)
+        return poses_c2w, intrinsics, {k: v.numpy() for k, v in out.items()}
 
     def run(self, image_paths: list[Path], num_frames: int) -> tuple[dict[int, np.ndarray], dict[int, np.ndarray]]:
         """Camera-to-world poses and original-pixel intrinsics of every frame, keyed by frame index, from windows

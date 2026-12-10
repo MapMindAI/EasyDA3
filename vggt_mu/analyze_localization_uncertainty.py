@@ -8,6 +8,7 @@ summary.json, summary.md and the figures to --output-dir.
 
 import argparse
 import json
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -21,10 +22,8 @@ from scipy.spatial.transform import Rotation  # noqa: E402
 from scipy.special import logit  # noqa: E402
 from scipy.stats import chi2, spearmanr  # noqa: E402
 
-try:
-    from .logging_utils import configure_logging, get_logger
-except ImportError:
-    from logging_utils import configure_logging, get_logger
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.logging_utils import configure_logging, get_logger  # noqa: E402
 
 logger = get_logger(__name__)
 

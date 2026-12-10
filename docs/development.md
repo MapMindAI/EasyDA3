@@ -31,7 +31,7 @@ ROS `launch_testing`). `vggt_mu/` has no automated tests: check it by running th
 ## Style
 
 - `black` with `line-length = 120`, `skip-string-normalization = true` (`pyproject.toml`).
-- Logging through `logging_utils.get_logger(__name__)`; `configure_logging()` only in `__main__`.
+- Logging through `common.logging_utils.get_logger(__name__)`; `configure_logging()` only in `__main__`.
 - Keep the `try: relative import / except ImportError: absolute import` pattern so files run as scripts and as
   package modules.
 - Name pose variables with their direction (`_c2w`, `_w2c`).
