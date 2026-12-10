@@ -50,10 +50,11 @@ Methods: VGGT-μ (`vggt_mu`), the EdgeMap localizer, and the top-ranked map fram
 Images are center-cropped to `--width` x `--height` (default 144x256, the 256x144 crop turned to portrait; 224x256
 was more accurate on 544x640 frames, and 272x320 keeps them whole). Writes:
 - a CSV per pair, with the errors and the VGGT-μ query pose of each query;
-- `<pair>/<query frame>.npz`, the network outputs for fusion:
+- `<pair>/<query frame>.json`, the network outputs for fusion, in the map frame and metres:
   - the poses and focal lengths given and predicted;
-  - the relative poses, with their confidences and 6x6 information matrices;
-  - the metric scale;
+  - per pair of images, the relative pose with its confidence and 6x6 covariance;
+  - the query pose with a 6x6 covariance fused from the map-to-query edges (it treats them as independent, so it
+    is too small: about 2.3x in sigma on the 224x256 run);
 - `summary.md` / `summary.json`: recall at 0.25 m / 2°, 0.5 m / 5° and 1 m / 10° and median errors, per pair, per
   pair on the frames the localizer got right, and overall. Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-Localization).
 
