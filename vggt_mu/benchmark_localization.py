@@ -29,6 +29,7 @@ axes)] of camera j, or of the query, with camera i fixed at its given pose (the 
 import argparse
 import csv
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -39,6 +40,9 @@ import torch
 from vggtmu.benchmarks.metrics import rotation_error
 from vggtmu.conditioning import build_conditioning
 from vggtmu.geometry import encoding_to_hmat, information_matrix
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from common.geometry import align_to_map, fuse_covariances, relative_to_map_covariance  # noqa: E402
 
 try:
     from .logging_utils import configure_logging, get_logger
@@ -51,44 +55,8 @@ logger = get_logger(__name__)
 
 METHODS = ("vggt_mu", "localizer", "top1")
 THRESHOLDS = ((0.25, 2.0), (0.5, 5.0), (1.0, 10.0))  # (metres, degrees)
-MIN_SCALE_SPREAD_M = 0.05
 SOLVER_CONFIDENCE = 0.9  # vggt-mu's averaging solver drops edges below this confidence
 POSE_COLUMNS = [f"vggt_mu_{name}" for name in ("t_x", "t_y", "t_z", "q_w", "q_x", "q_y", "q_z")]
-
-
-def project_to_rotation(matrix: np.ndarray) -> np.ndarray:
-    u, _, vt = np.linalg.svd(matrix)
-    return u @ np.diag([1, 1, np.linalg.det(u @ vt)]) @ vt
-
-
-def localize_query(
-    predicted_c2w: np.ndarray, map_c2w: np.ndarray, is_map: np.ndarray
-) -> tuple[np.ndarray, float | None, float]:
-    """All predicted camera-to-world poses aligned to the map by the frames is_map, whose known poses are map_c2w
-    (in order); the scale fitted to their camera centres (None when they are too close together: the model's metric
-    scale is kept); and the RMS residual of those centres in metres."""
-    predicted_map = predicted_c2w[is_map]
-    rotation = project_to_rotation(sum(m[:3, :3] @ p[:3, :3].T for m, p in zip(map_c2w, predicted_map)))
-    predicted_centres = predicted_map[:, :3, 3] @ rotation.T
-    map_centres = map_c2w[:, :3, 3]
-    predicted_offsets = predicted_centres - predicted_centres.mean(0)
-    map_offsets = map_centres - map_centres.mean(0)
-    fitted_scale = None
-    if np.linalg.norm(map_offsets, axis=1).max() >= MIN_SCALE_SPREAD_M:
-        fitted_scale = float((predicted_offsets * map_offsets).sum() / (predicted_offsets**2).sum())
-    scale = 1.0 if fitted_scale is None else fitted_scale
-    offset = (map_centres - scale * predicted_centres).mean(0)
-    alignment_rms_m = float(np.sqrt(((scale * predicted_centres + offset - map_centres) ** 2).sum(1).mean()))
-    aligned_c2w = predicted_c2w.copy()
-    aligned_c2w[:, :3, :3] = rotation @ predicted_c2w[:, :3, :3]
-    aligned_c2w[:, :3, 3] = scale * predicted_c2w[:, :3, 3] @ rotation.T + offset
-    return aligned_c2w, fitted_scale, alignment_rms_m
-
-
-def skew(vectors: np.ndarray) -> np.ndarray:
-    matrices = np.zeros(vectors.shape[:-1] + (3, 3))
-    matrices[..., 0, 1], matrices[..., 0, 2], matrices[..., 1, 2] = -vectors[..., 2], vectors[..., 1], -vectors[..., 0]
-    return matrices - np.swapaxes(matrices, -1, -2)
 
 
 def map_frame_outputs(
@@ -99,30 +67,20 @@ def map_frame_outputs(
     translation_unit_m: float,
     query: int,
 ) -> dict[str, np.ndarray]:
-    """The network's (N, N) relative poses and 6x6 information matrices in metres and in the map frame.
-
-    vggt-mu models the true relative pose of edge [i, j] (camera i to camera j) as P Exp(e), e = [rho, omega] with
-    information L L^T, rho in translation units. Anchoring camera i at anchor_c2w[i] turns e into the error of camera
-    j's map pose [centre (m), rotation (rad, map axes)]; relative_covariance holds its covariance. query_covariance
-    fuses the map-to-query edges kept by vggt-mu's solver as if they were independent."""
+    """The network's (N, N) relative poses and 6x6 information matrices in metres and in the map frame (see
+    relative_to_map_covariance). query_covariance fuses the map-to-query edges kept by vggt-mu's solver as if they were
+    independent."""
     relative_pose = encoding_to_hmat(torch.from_numpy(relative_pose_encoding).double()).numpy()
     relative_pose[..., :3, 3] *= translation_unit_m
-    units = np.diag([translation_unit_m] * 3 + [1.0] * 3)
-    error_covariance = units @ np.linalg.inv(relative_information.astype(np.float64)) @ units
-    rotations, centres = anchor_c2w[:, :3, :3], anchor_c2w[:, :3, 3]
-    jacobian = np.zeros(relative_information.shape)
-    jacobian[..., :3, :3] = jacobian[..., 3:, 3:] = -rotations[:, None]
-    jacobian[..., :3, 3:] = skew(centres[None] - centres[:, None]) @ rotations[:, None]
-    relative_covariance = jacobian @ error_covariance @ np.swapaxes(jacobian, -1, -2)
+    relative_covariance = relative_to_map_covariance(anchor_c2w, relative_information, translation_unit_m)
     to_query = np.delete(np.arange(len(anchor_c2w)), query)
     kept = to_query[relative_confidence[to_query, query] > SOLVER_CONFIDENCE]
     if not len(kept):
         kept = to_query[[np.argmax(relative_confidence[to_query, query])]]
-    query_information = sum(np.linalg.inv(relative_covariance[i, query]) for i in kept)
     return {
         "relative_pose": relative_pose,
         "relative_covariance": relative_covariance,
-        "query_covariance": np.linalg.inv(query_information),
+        "query_covariance": fuse_covariances(relative_covariance[kept, query]),
     }
 
 
@@ -201,7 +159,7 @@ def evaluate_pair(model: VGGTMuOnnx, pair_dir: Path, conditioning: str, frames_d
             if poses_used:
                 predicted_c2w[:, :3, 3] += centre
             else:
-                predicted_c2w, row["fitted_scale"], row["alignment_rms_m"] = localize_query(
+                predicted_c2w, row["fitted_scale"], row["alignment_rms_m"] = align_to_map(
                     predicted_c2w, map_c2w[[i for i in order if i < len(retrieved)]], is_map[0].numpy()
                 )
             pose = predicted_c2w[query]

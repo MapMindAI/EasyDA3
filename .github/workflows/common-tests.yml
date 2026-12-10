@@ -1,0 +1,19 @@
+name: common tests
+
+on:
+  push:
+    branches: [master]
+    paths: ["common/**", ".github/workflows/common-tests.yml"]
+  pull_request:
+    paths: ["common/**", ".github/workflows/common-tests.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install numpy pytest
+      - run: python -m pytest -q common/tests
