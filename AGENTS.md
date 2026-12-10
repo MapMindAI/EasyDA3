@@ -47,10 +47,11 @@ release [da3-v1.0](https://github.com/MapMindAI/EasyDeepVO/releases/tag/da3-v1.0
 | Folder | What it does | Entry point |
 | --- | --- | --- |
 | `vggt_mu/` | Metric VO with VGGT-μ: windows of N frames in onnxruntime, vggt-mu's pose solver; localization benchmark; ONNX export | `python vggt_mu/run_vggt_mu_onnx.py ...` |
-| `common/` | Shared numpy helpers (`geometry.py`: pose alignment, map-frame covariances) | imported |
+| `vggt_rk3588/` | VGGT-μ on the RK3588 NPU: static ONNX, RKNN conversion, on-board benchmark (in progress) | `python vggt_rk3588/benchmark_npu.py ...` (on the board) |
+| `common/` | Shared helpers: `geometry.py` (pose alignment, map-frame covariances), `logging_utils.py` | imported |
 
 Shared helpers go in `common/`, imported as `common.*` after a `sys.path` bootstrap to the repo root (see
-`vggt_mu/benchmark_localization.py`); keep it numpy-only. Read `docs/repo_structure.md` for a file-by-file map.
+`vggt_mu/benchmark_localization.py`); keep it to numpy and the standard library. Read `docs/repo_structure.md` for a file-by-file map.
 
 ## Setup
 
@@ -81,7 +82,7 @@ plugins). `vggt_mu/` has no automated tests: say so when you change it rather th
   quote style.
 - **Imports work two ways**. Modules use a `try: from .x import ...` / `except ImportError: from x import ...`
   pattern so a file runs both as a package member and as a script. Keep that pattern when adding imports.
-- **Logging**: use `get_logger(__name__)` from the local `logging_utils.py`; call `configure_logging()` only in
+- **Logging**: use `get_logger(__name__)` from `common.logging_utils`; call `configure_logging()` only in
   `__main__` blocks. No `print`.
 - **Pose conventions**: pose names always carry the direction suffix (`_c2w`, `_w2c`). Intrinsics are 3x3 `K` in
   pixels of the image they belong to; when cropping or resizing images, map `K` accordingly.

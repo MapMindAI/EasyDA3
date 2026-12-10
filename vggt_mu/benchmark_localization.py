@@ -43,12 +43,11 @@ from vggtmu.geometry import encoding_to_hmat, information_matrix
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.geometry import align_to_map, fuse_covariances, relative_to_map_covariance  # noqa: E402
+from common.logging_utils import configure_logging, get_logger  # noqa: E402
 
 try:
-    from .logging_utils import configure_logging, get_logger
     from .run_vggt_mu_onnx import DEFAULT_MODEL, VGGTMuOnnx, center_crop_resize
 except ImportError:
-    from logging_utils import configure_logging, get_logger
     from run_vggt_mu_onnx import DEFAULT_MODEL, VGGTMuOnnx, center_crop_resize
 
 logger = get_logger(__name__)

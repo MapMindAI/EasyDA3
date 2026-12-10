@@ -25,3 +25,7 @@ python vggt_mu/run_vggt_mu_onnx.py --image-dir /path/to/images --frames 5 --widt
 ```
 
 * [See detailed read me](vggt_mu/README.md)
+
+# VGGT-μ on RK3588 (in progress)
+
+* [vggt_rk3588/README.md](vggt_rk3588/README.md)
