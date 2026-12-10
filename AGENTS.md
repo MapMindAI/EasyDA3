@@ -11,18 +11,20 @@ the conflict when they do.
    point, CLI flag, default, or convention changes.
 3. **Run the simplify skill before opening a PR.** Once the diff is functionally complete, run `/simplify`. Apply
    the legitimate findings; note false positives in the PR summary.
-4. **Keep prose and comments concise.**
+4. **Run the `common/` tests (see [Tests](#tests)) before pushing to a PR or opening one** whenever the change
+   touches `common/` or code that calls it.
+5. **Keep prose and comments concise.**
    - Docs: tight prose. One sentence beats two. Cut hedges, narration, and sentences that restate a heading.
    - Code comments: only when a reader can't derive the why from the identifiers and structure. No comments that
      restate the code, narrate the task, or reference the PR or a caller. One short line, not a paragraph.
-5. **Destructive-action discipline.** No force-push, `git reset --hard`, branch deletion or `--no-verify` without
+6. **Destructive-action discipline.** No force-push, `git reset --hard`, branch deletion or `--no-verify` without
    explicit user confirmation in the session. In addition:
    - The DA3 `*.onnx` files live in the `third_party/EasyTensorRT` submodule (git-lfs). Don't modify or re-add
      them here; write derived models under the git-ignored `output/`. The VGGT-μ export
      `vggt_mu/models/vggtmu.onnx` is tracked with git-lfs (`.gitattributes`).
    - Never commit or overwrite anything under `data/` or `output/` unless the user asks: they hold
      local datasets and results, not repo content.
-6. **Scope discipline.**
+7. **Scope discipline.**
    - Keep a change within one application folder unless asked otherwise. Broad reshuffles ship as their own PR;
      a drive-by in files you already touch is fine.
    - No backwards-compatibility shims or feature flags for hypothetical callers. Change every call site in the
@@ -30,10 +32,10 @@ the conflict when they do.
    - Hoist duplicated logic into a shared helper in the same PR when the lift is small and stays within the files
      you touch plus one new helper file. The per-folder `logging_utils.py` / `da3_client.py` copies are
      intentional (see [Code conventions](#code-conventions)).
-7. **Prefer the simplest design that solves the concrete problem.** No abstraction layers, knobs, extension
+8. **Prefer the simplest design that solves the concrete problem.** No abstraction layers, knobs, extension
    points or pluggable backends "in case we need them later". Drop the "this also lets us…" bullet from designs
    and reviews.
-8. **Name things fully; avoid abbreviations** in modules, directories, classes, functions, fields and variables.
+9. **Name things fully; avoid abbreviations** in modules, directories, classes, functions, fields and variables.
    Keep only standard short forms (`src`, `docs`, `id`, unit suffixes like `_ms`, `json`, `url`) and established
    domain terms (`c2w` / `w2c`, `K`, `ATE`, `RPE`, `TSDF`, `onnx`, `bpu`, `rdk`). When in doubt, spell it out.
 
@@ -55,10 +57,12 @@ Four independent applications, plus the `benchmark/` and `rdk/` scripts for `da3
 | `benchmark/` | DA3 model benchmarks for `da3_vo`: VO accuracy, latency, per-part profile, charts | `python benchmark/benchmark.py ...` |
 | `rdk/` | Compile the `da3_vo` DA3 models for the RDK X5 BPU (ONNX rewrites, calibration, `hb_mapper` in docker) | `python rdk/prepare_onnx.py ...` |
 | `vggt_mu/` | Metric VO with VGGT-μ (not DA3) exported to ONNX: windows of N frames in onnxruntime, vggt-mu's pose solver | `python vggt_mu/run_vggt_mu_onnx.py ...` |
+| `common/` | Shared numpy helpers (`geometry.py`: pose alignment, map-frame covariances) | imported |
 
 The application folders do **not** import from each other (exception: `da3_vo/evaluation/datasets.py` reuses
-`da3_mvs/colmap_loader.py` through `sys.path`). Read `docs/repo_structure.md` for a file-by-file map and
-`docs/architecture.md` for how the pieces fit together.
+`da3_mvs/colmap_loader.py` through `sys.path`). Shared helpers go in `common/`, imported as `common.*` after a
+`sys.path` bootstrap to the repo root (see `vggt_mu/benchmark_localization.py`); keep it numpy-only. Read
+`docs/repo_structure.md` for a file-by-file map and `docs/architecture.md` for how the pieces fit together.
 
 ## Setup
 
@@ -85,6 +89,12 @@ then `./da3_vo/triton/run_triton_server.sh` serves every variant under its own n
 `data/` and `output/` are git-ignored. Do not commit datasets or outputs.
 
 ## Tests
+
+`common/` tests (numpy only; CI runs them on PRs that change `common/`):
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q common/tests
+```
 
 `da3_vo` has synthetic-backend tests (no GPU, no Triton):
 

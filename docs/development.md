@@ -39,6 +39,10 @@ imports, so the script's folder must be the one on `sys.path`, which `python pat
 ## Tests
 
 ```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q common/tests   # from repo root, numpy only; CI runs it on PRs
+```
+
+```bash
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -q da3_vo/tests   # from repo root, no GPU needed
 ```
 

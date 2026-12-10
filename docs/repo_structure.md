@@ -75,6 +75,10 @@ EasyDeepVO/
 │   ├── models/vggtmu.onnx     The export (git-lfs)
 │   └── logging_utils.py       Same as da3_slam/logging_utils.py
 │
+├── common/                    Shared numpy helpers, imported as common.* (repo root on sys.path)
+│   ├── geometry.py            Rotation projection, similarity alignment to the map, map-frame covariances
+│   └── tests/test_geometry.py pytest suite (CI: .github/workflows/common-tests.yml)
+│
 └── da3_mvs/                   Offline DA3 multi-view depth from a COLMAP model
     ├── README.md
     ├── da3_client.py          Triton client with pose inputs + CLI over a full COLMAP model
