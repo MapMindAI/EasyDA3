@@ -160,5 +160,5 @@ change it rather than claiming it is verified.
 - `docs/architecture.md` – system design and data flow
 - `docs/data_formats.md` – coordinate conventions, Triton I/O, output files
 - `docs/development.md` – environment, tests, style, known gaps
-- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Inference-Time), [VGGT-μ vs DA3](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-vs-DA3).
+- Benchmark results live on the wiki, not in the repo: [DA3 VO Accuracy](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Accuracy), [DA3 VO Inference Time](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---DA3-VO-Inference-Time), [VGGT-μ vs DA3](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-vs-DA3), [VGGT-μ Localization](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-Localization).
   Charts from `benchmark/plot_benchmark.py` go to the wiki's `images/`; don't commit them here.
