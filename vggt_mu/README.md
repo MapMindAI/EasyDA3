@@ -6,7 +6,7 @@ ONNX and run in onnxruntime. Benchmark against DA3: [wiki](https://github.com/Ma
 | File | What it does |
 | --- | --- |
 | `run_vggt_mu_onnx.py` | Runs a folder of images through the model in windows of N frames sharing one frame; writes a TUM trajectory in metres and per-frame intrinsics |
-| `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |
+| `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |\n| `analyze_localization_uncertainty.py` | Compares single-edge, multi-edge and calibrated query-pose covariance against ground truth |
 | `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size and optional known poses and focal lengths, and checks it against PyTorch at several shapes |
 | `models/vggtmu.onnx` | The export (461 MiB, git-lfs) |
 
@@ -57,6 +57,18 @@ was more accurate on 544x640 frames, and 272x320 keeps them whole). Writes:
     is too small: about 2.3x in sigma on the 224x256 run);
 - `summary.md` / `summary.json`: recall at 0.25 m / 2°, 0.5 m / 5° and 1 m / 10° and median errors, per pair, per
   pair on the frames the localizer got right, and overall. Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-Localization).
+
+
+### Covariance analysis
+
+Compare single-edge, multi-edge and empirically calibrated covariance:
+
+```bash
+python vggt_mu/analyze_localization_uncertainty.py output/vggt_mu_localization \
+  --calibration-results-dir output/vggt_mu_localization_calibration
+```
+
+Use a separate calibration run for an unbiased calibration estimate. Without `--calibration-results-dir`, the script reports an in-sample diagnostic factor.
 
 ## Export
 
