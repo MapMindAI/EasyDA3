@@ -72,7 +72,7 @@ EasyDeepVO/
 │   ├── run_vggt_mu_onnx.py    CLI: image folder -> windows of N frames -> TUM trajectory + intrinsics.json
 │   ├── export_onnx.py         CLI: VGGT-μ network -> ONNX with dynamic frames and size, checked against PyTorch
 │   ├── benchmark_localization.py  CLI: query + retrieved map frames -> query pose, vs ground truth
-│   ├── analyze_localization_uncertainty.py  CLI: benchmark JSON -> confidence / covariance vs error, plots
+│   ├── analyze_localization_uncertainty.py  CLI: benchmark JSON -> query confidence / covariance vs error, plots
 │   ├── models/vggtmu.onnx     The export (git-lfs)
 │   └── logging_utils.py       Same as da3_slam/logging_utils.py
 │

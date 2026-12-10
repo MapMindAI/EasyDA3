@@ -7,7 +7,7 @@ ONNX and run in onnxruntime. Benchmark against DA3: [wiki](https://github.com/Ma
 | --- | --- |
 | `run_vggt_mu_onnx.py` | Runs a folder of images through the model in windows of N frames sharing one frame; writes a TUM trajectory in metres and per-frame intrinsics |
 | `benchmark_localization.py` | Localizes query frames from their retrieved map frames (known poses) and scores them against ground truth and the EdgeMap localizer |
-| `analyze_localization_uncertainty.py` | Checks the benchmark's confidences and covariances against the ground-truth error: confidence vs error, chi-squared coverage, whitened-error plots |
+| `analyze_localization_uncertainty.py` | Checks the confidence and covariance of the benchmark's query poses against the ground-truth error: confidence vs error, chi-squared coverage, whitened-error plots |
 | `export_onnx.py` | Exports the VGGT-μ network with a dynamic frame count and image size and optional known poses and focal lengths, and checks it against PyTorch at several shapes |
 | `models/vggtmu.onnx` | The export (461 MiB, git-lfs) |
 
@@ -59,9 +59,9 @@ was more accurate on 544x640 frames, and 272x320 keeps them whole). Writes:
 - `summary.md` / `summary.json`: recall at 0.25 m / 2°, 0.5 m / 5° and 1 m / 10° and median errors, per pair, per
   pair on the frames the localizer got right, and overall. Results: [wiki](https://github.com/MapMindAI/EasyDeepVO/wiki/Benchmark---VGGT-mu-Localization).
 
-To check how well the confidences and covariances predict the error (Spearman correlations, chi-squared coverage,
-and the error whitened by each covariance, so a calibrated one puts the ground truth inside the unit circle 39% of
-the time):
+To check how well the query pose's confidence and covariance predict its error (Spearman correlations, chi-squared
+coverage, and the error whitened by the covariance, so a calibrated one puts the ground truth inside the unit circle
+39% of the time):
 
 ```bash
 python vggt_mu/analyze_localization_uncertainty.py output/vggt_mu_localization  # -> output/vggt_mu_localization_uncertainty/

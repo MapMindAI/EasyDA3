@@ -1,11 +1,9 @@
-"""How well VGGT-μ's confidences and covariances predict its localization error.
+"""How well VGGT-μ's confidence and covariance of the query pose predict its localization error.
 
-Reads the per-query JSON files of `benchmark_localization.py` and checks two estimates of the query pose against the
-ground truth: `edge`, the query pose implied by one map-to-query edge (map frame i at its given pose times the edge's
-relative pose) with that edge's confidence and covariance; and `query`, the model's query pose with the fused
-covariance (confidence: the highest map-to-query edge's). Each check also runs on the estimates above the solver's
-confidence threshold, and the whitened-error plots show only those. Estimates whose covariance is not positive
-definite are dropped and counted. Writes summary.json, summary.md and the figures to --output-dir.
+Reads the per-query JSON files of `benchmark_localization.py` and checks the query pose against the ground truth,
+with its fused covariance and, as its confidence, the highest map-to-query edge confidence. Each check also runs on
+the queries above the solver's confidence threshold, and the whitened-error plot shows only those. Writes
+summary.json, summary.md and the figures to --output-dir.
 """
 
 import argparse
@@ -42,7 +40,6 @@ TEXT_SECONDARY, GRID = "#666666", "#e6e6e6"
 ERROR_COLORMAP = LinearSegmentedColormap.from_list(
     "blue_ramp", ["#b6d5f8", "#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96", "#0e3d7e"]
 )
-USED_KEYS = ("query_index", "given_c2w", "relative_pose", "relative_confidence", "relative_covariance")
 
 
 def pose_error_vector(estimate_c2w: np.ndarray, gt_c2w: np.ndarray) -> np.ndarray:
@@ -62,47 +59,26 @@ def predicted_sigma(covariance: np.ndarray, block: slice) -> np.ndarray:
     return np.sqrt(np.trace(covariance[:, block, block], axis1=1, axis2=2))
 
 
-def load_estimates(results_dir: Path) -> tuple[dict[str, dict[str, np.ndarray]], dict[str, int]]:
-    """Per kind, the error vectors, covariances and confidences; and the number dropped as not positive definite."""
+def load_estimates(results_dir: Path) -> dict[str, np.ndarray]:
+    """The error vector, covariance and confidence of every query."""
     paths = sorted(results_dir.glob("*/*.json"))
     with ThreadPoolExecutor(16) as pool:  # overlaps the network file system's latency
         texts = list(pool.map(Path.read_text, paths))
-    columns = {
-        kind: {"estimate_c2w": [], "gt_c2w": [], "covariance": [], "confidence": []} for kind in ("edge", "query")
-    }
+    columns = {"query_c2w": [], "gt_c2w": [], "covariance": [], "confidence": []}
     for text in texts:
-        raw = json.loads(text)
-        outputs = {key: np.asarray(raw[key]) for key in USED_KEYS}
-        query = int(outputs["query_index"])
-        maps = np.delete(np.arange(len(outputs["given_c2w"])), query)
-        # relative_pose[i, query] = T_query T_i^-1 (w2c), so T_query = relative_pose @ T_i.
-        edge_w2c = outputs["relative_pose"][maps, query] @ np.linalg.inv(outputs["given_c2w"][maps])
-        confidence = outputs["relative_confidence"][maps, query]
-        gt_c2w = np.asarray(raw["gt_c2w"])
-        for kind, estimate_c2w, covariance, kind_confidence in (
-            ("edge", np.linalg.inv(edge_w2c), outputs["relative_covariance"][maps, query], confidence),
-            (
-                "query",
-                np.asarray(raw["query_c2w"])[None],
-                np.asarray(raw["query_covariance"])[None],
-                confidence[[confidence.argmax()]],
-            ),
-        ):
-            columns[kind]["estimate_c2w"].append(estimate_c2w)
-            columns[kind]["gt_c2w"].append(np.broadcast_to(gt_c2w, estimate_c2w.shape))
-            columns[kind]["covariance"].append(covariance)
-            columns[kind]["confidence"].append(kind_confidence)
-    estimates, dropped = {}, {}
-    for kind, fields in columns.items():
-        arrays = {key: np.concatenate(values) for key, values in fields.items()}
-        positive_definite = np.linalg.eigvalsh(arrays["covariance"])[:, 0] > 0
-        dropped[kind] = int((~positive_definite).sum())
-        estimates[kind] = {
-            "error": pose_error_vector(arrays["estimate_c2w"], arrays["gt_c2w"])[positive_definite],
-            "covariance": arrays["covariance"][positive_definite],
-            "confidence": arrays["confidence"][positive_definite],
-        }
-    return estimates, dropped
+        outputs = json.loads(text)
+        query = outputs["query_index"]
+        confidence = np.delete(np.asarray(outputs["relative_confidence"])[:, query], query)
+        columns["query_c2w"].append(outputs["query_c2w"])
+        columns["gt_c2w"].append(outputs["gt_c2w"])
+        columns["covariance"].append(outputs["query_covariance"])
+        columns["confidence"].append(confidence.max())
+    arrays = {key: np.array(values) for key, values in columns.items()}
+    return {
+        "error": pose_error_vector(arrays["query_c2w"], arrays["gt_c2w"]),
+        "covariance": arrays["covariance"],
+        "confidence": arrays["confidence"],
+    }
 
 
 def subsets(estimates: dict[str, np.ndarray]) -> dict[str, dict[str, np.ndarray]]:
@@ -133,7 +109,7 @@ def coverage(estimates: dict[str, np.ndarray]) -> dict[str, dict[str, float]]:
     return result
 
 
-def summarize(estimates: dict[str, np.ndarray], dropped: int) -> dict:
+def summarize(estimates: dict[str, np.ndarray]) -> dict:
     error, covariance, confidence = estimates["error"], estimates["covariance"], estimates["confidence"]
     translation_m, rotation_deg = error_magnitudes(error)
     bins = np.digitize(confidence, CONFIDENCE_BINS[1:-1])
@@ -154,7 +130,7 @@ def summarize(estimates: dict[str, np.ndarray], dropped: int) -> dict:
                 "centre_within_0.95": float(np.mean(centre_squared < chi2.ppf(0.95, 3))),
             }
         )
-    summary = {"count": len(error), "dropped_not_positive_definite": dropped}
+    summary = {"count": len(error)}
     for name, magnitude, block in (("translation", translation_m, CENTRE), ("rotation", rotation_deg, ROTATION)):
         summary[f"spearman_confidence_vs_{name}"] = float(spearmanr(confidence, magnitude).statistic)
         summary[f"spearman_predicted_vs_{name}"] = float(
@@ -165,58 +141,48 @@ def summarize(estimates: dict[str, np.ndarray], dropped: int) -> dict:
     return summary
 
 
-def markdown(summaries: dict[str, dict]) -> str:
+def markdown(summary: dict) -> str:
     lines = [
+        f"{summary['count']} queries; confidence: the highest map-to-query edge confidence.",
+        "",
         "## Confidence vs error (Spearman rank correlation; negative = higher confidence, lower error)",
         "",
-        "| Estimate | Count (dropped) | conf vs t | conf vs r | predicted σ_t vs t | predicted σ_r vs r |",
-        "| --- | ---: | ---: | ---: | ---: | ---: |",
-    ]
-    for kind, summary in summaries.items():
-        lines.append(
-            f"| {kind} | {summary['count']} ({summary['dropped_not_positive_definite']}) | "
-            + " | ".join(
-                f"{summary[f'spearman_{source}_vs_{name}']:.2f}"
-                for source, name in (
-                    ("confidence", "translation"),
-                    ("confidence", "rotation"),
-                    ("predicted", "translation"),
-                    ("predicted", "rotation"),
-                )
-            )
-            + " |"
+        "| conf vs t | conf vs r | predicted σ_t vs t | predicted σ_r vs r |",
+        "| ---: | ---: | ---: | ---: |",
+        "| "
+        + " | ".join(
+            f"{summary[f'spearman_{source}_vs_{name}']:.2f}"
+            for source in ("confidence", "predicted")
+            for name in ("translation", "rotation")
         )
-    lines += [
+        + " |",
         "",
-        "## Error by confidence (`query`: the highest map-to-query edge confidence)",
+        "## Error by confidence",
         "",
-        "| Estimate | Confidence | Count | Median t (m) | Median r (°) | <0.25 m, 2° | Median predicted σ_t (m) "
-        "| Centre in 95% |",
-        "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Confidence | Count | Median t (m) | Median r (°) | <0.25 m, 2° | Median predicted σ_t (m) | Centre in 95% |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
-    for kind, summary in summaries.items():
-        for row in summary["confidence_bins"]:
-            low, high = row["confidence"]
-            lines.append(
-                f"| {kind} | {low:g}–{high:g} | {row['count']} | {row['median_translation_m']:.3f} | "
-                f"{row['median_rotation_deg']:.2f} | {100 * row['within_0.25m_2deg']:.1f}% | "
-                f"{row['median_predicted_sigma_m']:.3f} | {100 * row['centre_within_0.95']:.1f}% |"
-            )
+    for row in summary["confidence_bins"]:
+        low, high = row["confidence"]
+        lines.append(
+            f"| {low:g}–{high:g} | {row['count']} | {row['median_translation_m']:.3f} | "
+            f"{row['median_rotation_deg']:.2f} | {100 * row['within_0.25m_2deg']:.1f}% | "
+            f"{row['median_predicted_sigma_m']:.3f} | {100 * row['centre_within_0.95']:.1f}% |"
+        )
     lines += [
         "",
         "## Ground truth inside the covariance (fraction with e^T Σ^-1 e below the chi-squared quantile)",
         "",
-        "| Estimate | Subset | Block | 68.3% | 95% | 99% | median e^T Σ^-1 e / expected |",
-        "| --- | --- | --- | ---: | ---: | ---: | ---: |",
+        "| Subset | Block | 68.3% | 95% | 99% | median e^T Σ^-1 e / expected |",
+        "| --- | --- | ---: | ---: | ---: | ---: |",
     ]
-    for kind, summary in summaries.items():
-        for subset, blocks in summary["coverage"].items():
-            for block, values in blocks.items():
-                lines.append(
-                    f"| {kind} | {subset} | {block} | "
-                    + " | ".join(f"{100 * values[f'within_{level:g}']:.1f}%" for level in COVERAGE_LEVELS)
-                    + f" | {values['median_squared_over_expected']:.1f} |"
-                )
+    for subset, blocks in summary["coverage"].items():
+        for block, values in blocks.items():
+            lines.append(
+                f"| {subset} | {block} | "
+                + " | ".join(f"{100 * values[f'within_{level:g}']:.1f}%" for level in COVERAGE_LEVELS)
+                + f" | {values['median_squared_over_expected']:.1f} |"
+            )
     return "\n".join(lines) + "\n"
 
 
@@ -236,64 +202,59 @@ def save(figure: plt.Figure, title: str, path: Path) -> None:
     plt.close(figure)
 
 
-def plot_confidence(all_estimates: dict[str, dict[str, np.ndarray]], path: Path) -> None:
-    figure, axes = plt.subplots(2, 2, figsize=(10, 7.5), constrained_layout=True)
+def plot_confidence(estimates: dict[str, np.ndarray], path: Path) -> None:
+    figure, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
     ticks = [0.5, 0.9, 0.99, 0.999, 0.9999]
-    for row, (kind, estimates) in enumerate(all_estimates.items()):
-        # Logit spacing separates the confidences that pile up near 1.
-        confidence_logit = logit(np.clip(estimates["confidence"], 1e-6, 1 - 1e-6))
-        translation_m, rotation_deg = error_magnitudes(estimates["error"])
-        for column, (label, error) in enumerate(
-            (("translation error (m)", translation_m), ("rotation error (°)", rotation_deg))
-        ):
-            axis = axes[row, column]
-            axis.scatter(confidence_logit, np.maximum(error, 1e-4), s=3, color=BLUE, alpha=0.25, linewidths=0)
-            edges = np.quantile(confidence_logit, np.linspace(0, 1, 21))
-            selections = [(confidence_logit >= low) & (confidence_logit <= high) for low, high in zip(edges, edges[1:])]
-            axis.plot(
-                [np.median(confidence_logit[selected]) for selected in selections],
-                [np.median(error[selected]) for selected in selections],
-                color=ORANGE,
-                linewidth=2,
-                marker="o",
-                markersize=4,
-                label="median (5% bins)",
-            )
-            axis.set_yscale("log")
-            axis.set_xticks(logit(ticks), [f"{p:g}" for p in ticks])
-            axis.set_xlabel(f"{'edge' if kind == 'edge' else 'highest map-to-query edge'} confidence", fontsize=9)
-            axis.set_ylabel(label, fontsize=9)
-            axis.set_title(f"{kind}: {label.split(' (')[0]}", fontsize=10, loc="left")
-            style(axis)
-            axis.legend(fontsize=8, frameon=False)
-    save(figure, "VGGT-μ confidence vs localization error", path)
+    # Logit spacing separates the confidences that pile up near 1.
+    confidence_logit = logit(np.clip(estimates["confidence"], 1e-6, 1 - 1e-6))
+    bin_edges = np.quantile(confidence_logit, np.linspace(0, 1, 21))
+    selections = [(confidence_logit >= low) & (confidence_logit <= high) for low, high in zip(bin_edges, bin_edges[1:])]
+    translation_m, rotation_deg = error_magnitudes(estimates["error"])
+    for axis, (label, error) in zip(
+        axes, (("translation error (m)", translation_m), ("rotation error (°)", rotation_deg))
+    ):
+        axis.scatter(confidence_logit, np.maximum(error, 1e-4), s=3, color=BLUE, alpha=0.25, linewidths=0)
+        axis.plot(
+            [np.median(confidence_logit[selected]) for selected in selections],
+            [np.median(error[selected]) for selected in selections],
+            color=ORANGE,
+            linewidth=2,
+            marker="o",
+            markersize=4,
+            label="median (5% bins)",
+        )
+        axis.set_yscale("log")
+        axis.set_xticks(logit(ticks), [f"{p:g}" for p in ticks])
+        axis.set_xlabel("highest map-to-query edge confidence", fontsize=9)
+        axis.set_ylabel(label, fontsize=9)
+        style(axis)
+        axis.legend(fontsize=8, frameon=False)
+    save(figure, "VGGT-μ query confidence vs localization error", path)
 
 
-def plot_calibration(all_estimates: dict[str, dict[str, np.ndarray]], path: Path) -> None:
+def plot_calibration(estimates: dict[str, np.ndarray], path: Path) -> None:
     figure, axes = plt.subplots(1, 3, figsize=(12, 4), constrained_layout=True)
     for axis, (name, (block, dof)) in zip(axes, BLOCKS.items()):
-        for kind, color in zip(all_estimates, (BLUE, ORANGE)):
-            for (subset, estimates), linestyle in zip(subsets(all_estimates[kind]).items(), (":", "-")):
-                squared = np.sort(mahalanobis_squared(estimates["error"], estimates["covariance"], block))
-                axis.plot(
-                    chi2.cdf(squared, dof),
-                    np.arange(1, len(squared) + 1) / len(squared),
-                    color=color,
-                    linewidth=2,
-                    linestyle=linestyle,
-                    label=f"{kind}, {subset}",
-                )
+        for (subset, selected), color in zip(subsets(estimates).items(), (BLUE, ORANGE)):
+            squared = np.sort(mahalanobis_squared(selected["error"], selected["covariance"], block))
+            axis.plot(
+                chi2.cdf(squared, dof),
+                np.arange(1, len(squared) + 1) / len(squared),
+                color=color,
+                linewidth=2,
+                label=subset,
+            )
         axis.plot([0, 1], [0, 1], color=TEXT_SECONDARY, linewidth=1, linestyle="--", label="calibrated")
         axis.set_xlabel(f"chi-squared CDF of e^T Σ^-1 e ({dof} dof)", fontsize=9)
-        axis.set_ylabel("fraction of estimates", fontsize=9)
+        axis.set_ylabel("fraction of queries", fontsize=9)
         axis.set_title(name, fontsize=10, loc="left")
         axis.set_aspect("equal")
         style(axis)
         axis.legend(fontsize=8, frameon=False, loc="upper left")
-    save(figure, "Covariance calibration (on the diagonal if calibrated; below it if overconfident)", path)
+    save(figure, "Query covariance calibration (on the diagonal if calibrated; below it if overconfident)", path)
 
 
-def plot_whitened(estimates: dict[str, np.ndarray], kind: str, path: Path) -> None:
+def plot_whitened(estimates: dict[str, np.ndarray], path: Path) -> None:
     """Errors whitened by their covariance block, three 2D projections per block, coloured by the raw error. If
     calibrated, chi2.cdf(1, 2) = 39% of the points fall inside the unit circle."""
     figure, axes = plt.subplots(2, 3, figsize=(12, 8.4), constrained_layout=True)
@@ -334,7 +295,7 @@ def plot_whitened(estimates: dict[str, np.ndarray], kind: str, path: Path) -> No
         figure.colorbar(scatter, ax=axes[row], shrink=0.8, label=f"{name} error ({unit})")
     save(
         figure,
-        f"Ground truth in the {kind} covariance, {CONFIDENT}: error whitened by Σ^-1/2 (unit circle = 1σ)",
+        f"Ground truth in the query covariance, {CONFIDENT}: error whitened by Σ^-1/2 (unit circle = 1σ)",
         path,
     )
 
@@ -346,14 +307,13 @@ def main():
     args = parser.parse_args()
     configure_logging()
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    all_estimates, dropped = load_estimates(args.results_dir)
-    summaries = {kind: summarize(estimates, dropped[kind]) for kind, estimates in all_estimates.items()}
-    (args.output_dir / "summary.json").write_text(json.dumps(summaries, indent=1))
-    (args.output_dir / "summary.md").write_text(markdown(summaries))
-    plot_confidence(all_estimates, args.output_dir / "confidence_vs_error.png")
-    plot_calibration(all_estimates, args.output_dir / "covariance_calibration.png")
-    for kind, estimates in all_estimates.items():
-        plot_whitened(subsets(estimates)[CONFIDENT], kind, args.output_dir / f"whitened_error_{kind}.png")
+    estimates = load_estimates(args.results_dir)
+    summary = summarize(estimates)
+    (args.output_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    (args.output_dir / "summary.md").write_text(markdown(summary))
+    plot_confidence(estimates, args.output_dir / "confidence_vs_error.png")
+    plot_calibration(estimates, args.output_dir / "covariance_calibration.png")
+    plot_whitened(subsets(estimates)[CONFIDENT], args.output_dir / "whitened_error.png")
     logger.info("Wrote %s", args.output_dir)
 
 
